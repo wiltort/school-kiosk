@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from src.enums.schedule_modes import ScheduleMode
+from src.enums.weather_api import WeatherAPIEnum
 
 APP_SETTINGS_FILE = "settings.json"
 
@@ -34,6 +35,9 @@ _DEFAULTS: dict[str, Any] = {
     "current_local_schedule_image_filename": None,
     "schedule_mode": ScheduleMode.SINGLE,
     "welcome_message": None,
+    "use_weather": False,
+    "weather_api": WeatherAPIEnum.WTTR,
+    "location": "Москва",
 }
 
 
@@ -74,6 +78,16 @@ class AppSettingsStore:
             if legacy.get("schedule_mode"):
                 with contextlib.suppress(ValueError):
                     data["schedule_mode"] = ScheduleMode(legacy["schedule_mode"])
+            if legacy.get("welcome_message"):
+                data["welcome_message"] = legacy["welcome_message"]
+            if legacy.get("use_weather"):
+                data["use_weather"] = bool(legacy["use_weather"])
+            if legacy.get("weather_api"):
+                with contextlib.suppress(ValueError):
+                    data["weather_api"] = WeatherAPIEnum(legacy["weather_api"])
+            if legacy.get("location"):
+                data["location"] = legacy["location"]
+
             self._write(self._path, data)
         return data
 
@@ -83,6 +97,11 @@ class AppSettingsStore:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError, OSError:
             return {}
+        if not isinstance(raw, dict):
+            return {}
+        # Legacy-файл Tauri пишет ключ с заглавными буквами ``weather_API``.
+        if "weather_API" in raw and "weather_api" not in raw:
+            raw["weather_api"] = raw["weather_API"]
         return {key: raw.get(key) for key in _DEFAULTS if key in raw}
 
     def _write(self, path: Path, data: dict[str, Any]) -> None:
@@ -126,6 +145,19 @@ class AppSettingsStore:
         """Приветственное сообщение на главном экране либо ``None``."""
         return self.as_dict().get("welcome_message")
 
+    def use_weather(self) -> bool:
+        return bool(self.as_dict().get("use_weather"))
+
+    def weather_api(self) -> WeatherAPIEnum:
+        raw = self.as_dict().get("weather_api")
+        try:
+            return WeatherAPIEnum(raw) if raw is not None else WeatherAPIEnum.WTTR
+        except ValueError:
+            return WeatherAPIEnum.WTTR
+
+    def location(self) -> str | None:
+        return self.as_dict().get("location")
+
     def update(
         self,
         *,
@@ -135,6 +167,9 @@ class AppSettingsStore:
         current_local_schedule_image_filename: str | None = _UNSET,
         schedule_mode: str | None = _UNSET,
         welcome_message: str | None = _UNSET,
+        use_weather: bool = _UNSET,
+        weather_api: str | None = _UNSET,
+        location: str | None = _UNSET,
     ) -> dict[str, Any]:
         """Обновляет переданные поля и атомарно сохраняет файл.
 
@@ -159,6 +194,13 @@ class AppSettingsStore:
                     data["schedule_mode"] = ScheduleMode(schedule_mode)
             if welcome_message is not _UNSET:
                 data["welcome_message"] = (welcome_message or "").strip() or None
+            if use_weather is not _UNSET:
+                data["use_weather"] = bool(use_weather)
+            if weather_api is not _UNSET:
+                with contextlib.suppress(ValueError):
+                    data["weather_api"] = WeatherAPIEnum(weather_api)
+            if location is not _UNSET:
+                data["location"] = (location or "").strip() or None
             self._data = data
             self._write(self._path, data)
         return dict(data)

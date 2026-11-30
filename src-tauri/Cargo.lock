@@ -3192,6 +3192,7 @@ dependencies = [
 name = "school-kiosk"
 version = "0.1.0-dev.1"
 dependencies = [
+ "regex",
  "serde",
  "serde_json",
  "sha2",
@@ -3200,8 +3201,11 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "tauri-utils",
  "tokio",
+ "toml 0.9.12+spec-1.1.0",
  "url",
+ "urlpattern",
  "windows 0.58.0",
 ]
 

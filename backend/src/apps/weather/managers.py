@@ -49,7 +49,9 @@ class WttrWeatherManager(AbstractWeatherManager):
 
     async def get_weather(self, location: str) -> ForecastSchema:
         async with python_weather.Client(
-            unit=python_weather.METRIC, locale=python_weather.enums.Locale.RUSSIAN
+            unit=python_weather.METRIC,
+            locale=python_weather.enums.Locale.RUSSIAN,
+            max_retries=1,
         ) as client:
             forecast = await client.get(location)
         return ForecastSchema(
@@ -145,17 +147,21 @@ class WeatherManager:
                 detail="Не удалось получить прогноз погоды",
             ) from exc
 
-        interval = await self.settings_manager.get_int(
-            SettingsKey.WEATHER_REFRESH_INTERVAL
+        interval = max(
+            1,
+            await self.settings_manager.get_int(SettingsKey.WEATHER_REFRESH_INTERVAL),
         )
-        expires_at = now + timedelta(minutes=interval)
+        # TTL отсчитывается от момента фактического получения ответа, а не от
+        # начала запроса: иначе долгий ответ провайдера «съедал» часть TTL.
+        fetched_at = datetime.now(UTC)
+        expires_at = fetched_at + timedelta(minutes=interval)
         async with self.db.db_session() as session:
             row = await self.repo.upsert(
                 session,
                 location=location,
                 api=api,
                 payload=forecast.model_dump(mode="json"),
-                fetched_at=now,
+                fetched_at=fetched_at,
                 expires_at=expires_at,
             )
             await with_retry_commit(session)

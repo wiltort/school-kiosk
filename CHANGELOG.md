@@ -7,6 +7,17 @@
 ## [Unreleased]
 
 ### Добавлено
+
+### Изменено
+
+### Запланировано
+- В следующем мажорном релизе — отказ от legacy `settings.json`: единственный
+  источник настроек — SQLite (`app_settings`). JSON останется только read-only
+  миграцией для обновлений со старых версий. План — `docs/PLAN.md`.
+
+## [0.5.0] — 2026-11-30
+
+### Добавлено
 - Настройки приложения перенесены в БД (`app_settings`, key-value) с миграцией
   legacy `settings.json`.
 - Реестр сервисов `app_units`: видимость и порядок плиток главного экрана.
@@ -20,11 +31,6 @@
   `SettingsService` → `SettingsManager` (`backend/src/apps/settings/managers.py`),
   `seed.py` перенесён в корень приложения `settings`. Удалён неиспользуемый
   пакет `backend/src/apps/schedule/services/`.
-
-### Запланировано
-- В следующем мажорном релизе — отказ от legacy `settings.json`: единственный
-  источник настроек — SQLite (`app_settings`). JSON останется только read-only
-  миграцией для обновлений со старых версий. План — `docs/PLAN.md`.
 
 ## [0.3.1] — 2026-10-13
 

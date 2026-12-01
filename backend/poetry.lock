@@ -2055,21 +2055,21 @@ files = [
 
 [[package]]
 name = "python-weather"
-version = "2.2.6"
+version = "2.2.8"
 description = "A free and asynchronous weather API wrapper made in Python, for Python."
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "python_weather-2.2.6-py3-none-any.whl", hash = "sha256:dfbea952969337da67a0a154eb3b502c0ec99f538b29397172d6295336f7637f"},
-    {file = "python_weather-2.2.6.tar.gz", hash = "sha256:7ad9b3f6b839e11581c247eadbaaba18f9188fa038c4307a52b3c5acc5b85ef7"},
+    {file = "python_weather-2.2.8-py3-none-any.whl", hash = "sha256:fec1e596b833621f0af092fa1062b63ebbb51b94a8aef7b1b8f783a0d5fa7d10"},
+    {file = "python_weather-2.2.8.tar.gz", hash = "sha256:11bfcf207f9f49922a098adb8d76af7bbb6fb711a80d3b6d2dd6fece573add20"},
 ]
 
 [package.dependencies]
 aiohttp = ">=3.14.5"
 
 [package.extras]
-dev = ["mock (>=5.2.0)", "multidict (>=6.8.0)", "pytest (>=9.1.1)", "pytest-asyncio (>=1.4.0)", "pytest-cov (>=7.1.0)", "yarl (>=1.24.5)"]
+dev = ["mock (>=5.2.0)", "multidict (>=7.2.1)", "pytest (>=9.2.0)", "pytest-asyncio (>=1.5.0)", "pytest-cov (>=7.1.0)", "yarl (>=1.25.1)"]
 
 [[package]]
 name = "pytokens"
@@ -2699,4 +2699,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.16"
-content-hash = "6a5389ca10572ce64cd2c535d90392872e894bf57bd806d5d3b1d5f447d29e33"
+content-hash = "f247a8412f8cbaff469228ba0cba82a026a95346342f34bc06c8972d486e4cb8"

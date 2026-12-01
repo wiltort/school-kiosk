@@ -151,8 +151,6 @@ class WeatherManager:
             1,
             await self.settings_manager.get_int(SettingsKey.WEATHER_REFRESH_INTERVAL),
         )
-        # TTL отсчитывается от момента фактического получения ответа, а не от
-        # начала запроса: иначе долгий ответ провайдера «съедал» часть TTL.
         fetched_at = datetime.now(UTC)
         expires_at = fetched_at + timedelta(minutes=interval)
         async with self.db.db_session() as session:

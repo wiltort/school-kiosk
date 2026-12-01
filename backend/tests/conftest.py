@@ -32,6 +32,27 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 
+def pytest_collection_modifyitems(config, items):  # noqa: ARG001
+    """Пропускает тесты с маркером ``network``, если не задан WEATHER_LIVE_TESTS=1.
+
+    Тесты, ходящие в реальный внешний API погоды, не должны запускаться в
+    быстром наборе (pre-commit, CI по умолчанию): они недетерминированы,
+    зависят от сети, лимитов и доступности стороннего сервиса. Включаются
+    явно: ``WEATHER_LIVE_TESTS=1 make test-weather-live``.
+    """
+    if os.environ.get("WEATHER_LIVE_TESTS") == "1":
+        return
+    skip_network = pytest.mark.skip(
+        reason=(
+            "Сетевой тест пропущен. Для запуска задайте WEATHER_LIVE_TESTS=1 "
+            "(make test-weather-live)."
+        )
+    )
+    for item in items:
+        if "network" in item.keywords:
+            item.add_marker(skip_network)
+
+
 class FakeImageStorage:
     """Заглушка хранилища изображений для тестов (без работы с диском)."""
 

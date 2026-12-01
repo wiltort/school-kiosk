@@ -93,6 +93,10 @@ test-unit: ## Запустить только unit-тесты
 test-integration: ## Запустить только integration-тесты
 	$(POETRY) pytest tests/integration
 
+.PHONY: test-weather-live
+test-weather-live: ## Живые тесты реального API погоды (нужна сеть; не входит в pre-commit)
+	WEATHER_LIVE_TESTS=1 $(POETRY) pytest tests/integration/test_weather_live.py -v
+
 .PHONY: test-coverage
 test-coverage: ## Запустить тесты с отчётом о покрытии
 	$(POETRY) pytest --cov=src --cov-report=term-missing

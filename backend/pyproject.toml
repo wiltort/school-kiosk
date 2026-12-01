@@ -122,6 +122,7 @@ pythonpath = ["src"]
 filterwarnings = ["ignore::pytest.PytestCollectionWarning"]
 markers = [
     "slow: тесты которые долго выполняются",
+    "network: тесты, обращающиеся к реальным внешним сервисам (по умолчанию пропускаются; запуск: WEATHER_LIVE_TESTS=1)",
 ]
 
 [project.scripts]

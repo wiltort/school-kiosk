@@ -259,6 +259,8 @@ async def test_wttr_provider_requests_and_maps_forecast(monkeypatch):
     assert client.kwargs["unit"] == python_weather.METRIC
     assert client.kwargs["locale"] == python_weather.enums.Locale.RUSSIAN
     assert client.kwargs["max_retries"] == 1
+    assert "session" in client.kwargs
+    assert client.kwargs["session"].timeout.total == 75.0
     assert result.location == "Москва"
     assert result.description == "Ясно"
     assert result.kind == "CLEAR"

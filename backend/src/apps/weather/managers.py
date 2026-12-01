@@ -1,11 +1,14 @@
 """Провайдеры прогноза погоды и сервис кеширования."""
 
+import asyncio
 import logging
+import time
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated
 
+import aiohttp
 import python_weather
 from fastapi import Depends, HTTPException, status
 
@@ -47,12 +50,58 @@ class WttrWeatherManager(AbstractWeatherManager):
 
     name = WeatherAPIEnum.WTTR.value
 
+    _timeout = aiohttp.ClientTimeout(
+        total=75.0,
+        sock_connect=15.0,
+        sock_read=60.0,
+    )
+    _max_attempts = 3
+    _retry_backoff = (3.0, 6.0)
+
     async def get_weather(self, location: str) -> ForecastSchema:
-        async with python_weather.Client(
-            unit=python_weather.METRIC,
-            locale=python_weather.enums.Locale.RUSSIAN,
-            max_retries=1,
-        ) as client:
+        for attempt in range(1, self._max_attempts + 1):
+            started = time.perf_counter()
+            try:
+                forecast = await self._fetch(location)
+            except (TimeoutError, aiohttp.ClientError) as exc:
+                logger.warning(
+                    "Запрос к wttr.in не удался (попытка %d/%d): "
+                    "location=%s elapsed=%.2fs: %r",
+                    attempt,
+                    self._max_attempts,
+                    location,
+                    time.perf_counter() - started,
+                    exc,
+                )
+                if attempt >= self._max_attempts:
+                    raise
+                await asyncio.sleep(self._retry_backoff[attempt - 1])
+            else:
+                logger.info(
+                    "Ответ wttr.in получен (попытка %d/%d): location=%s elapsed=%.2fs",
+                    attempt,
+                    self._max_attempts,
+                    location,
+                    time.perf_counter() - started,
+                )
+                return forecast
+
+        raise AssertionError("unreachable: get_weather loop must return or raise")
+
+    async def _fetch(self, location: str) -> ForecastSchema:
+        """Выполняет один запрос к wttr.in и маппит ответ библиотеки."""
+        async with (
+            aiohttp.ClientSession(
+                timeout=self._timeout,
+                connector=aiohttp.TCPConnector(ssl=False),
+            ) as session,
+            python_weather.Client(
+                unit=python_weather.METRIC,
+                locale=python_weather.enums.Locale.RUSSIAN,
+                session=session,
+                max_retries=1,
+            ) as client,
+        ):
             forecast = await client.get(location)
         return ForecastSchema(
             location=forecast.location,

@@ -11,6 +11,7 @@ from typing import Annotated
 import aiohttp
 import python_weather
 from fastapi import Depends, HTTPException, status
+from xsmeteo import AsyncXSMeteo, HTTPError
 
 from src.apps.settings.managers import SettingsManager
 from src.apps.weather.repositories import WeatherForecastRepository
@@ -272,3 +273,32 @@ class WeatherManager:
             is_stale=is_stale,
             source=row.api,
         )
+
+
+class OpenMeteoWeatherManager(AbstractWeatherManager):
+    """Менеджер погоды через OpenMeteo."""
+
+    name = WeatherAPIEnum.OPENMETEO.value
+
+    async def _get_geolocation(self, location: str):
+        async with AsyncXSMeteo() as client:
+            try:
+                geolocs = await client.search_locations(name=location, count=1)
+            except HTTPError as exc:
+                logger.warning("Ошибка поиска локации: %s", exc)
+                raise AssertionError(f"Ошибка поиска локации: {location}") from exc
+            geolocs = await client.search_locations(name=location, count=1)
+            if not geolocs or not geolocs.results:
+                raise ValueError(f"Не найдена локация {location}")
+            city = geolocs.results[0]
+            return city.latitude, city.longitude
+
+    async def get_weather(self, location: str) -> ForecastSchema:
+        lat, lon = await self._get_geolocation(location)
+        async with AsyncXSMeteo() as client:
+            try:
+                forecast = await client.get_forecast(latitude=lat, longitude=lon)
+            except HTTPError as exc:
+                logger.warning("Ошибка получения прогноза: %s", exc)
+                raise AssertionError(f"Ошибка получения прогноза: {location}") from exc
+            return ForecastSchema.model_validate(forecast)

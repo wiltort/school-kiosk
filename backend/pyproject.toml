@@ -20,6 +20,7 @@ dependencies = [
     "fastapi-crons (>=2.5.0,<3.0.0)",
     "bcrypt (>=5.0.0,<6.0.0)",
     "python-weather (>=2.2.8,<3.0.0)",
+    "xsmeteo (>=0.1.1,<0.2.0)",
 ]
 
 [tool.poetry]

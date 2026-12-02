@@ -21,6 +21,7 @@ from src.apps.settings.managers import (
 from src.apps.settings.repositories import SettingsRepository
 from src.apps.weather.managers import (
     AbstractWeatherManager,
+    OpenMeteoWeatherManager,
     WeatherManager,
     WttrWeatherManager,
 )
@@ -103,3 +104,19 @@ async def test_live_force_refresh_hits_api_again(live_manager):
 
     assert provider.calls == 2
     assert refreshed.is_stale is False
+
+
+@pytest.mark.asyncio
+async def test_live_openmeteo_provider_returns_forecast():
+    """Реальный wttr.in отвечает и отдаёт осмысленный прогноз."""
+    try:
+        forecast = await OpenMeteoWeatherManager().get_weather("Moscow")
+        print(forecast)
+    except ValueError:
+        pytest.fail(
+            "Установленная python-weather не смогла разобрать ответ openmeteo ",
+        )
+
+    assert forecast.location
+    assert forecast.temperature is not None
+    assert forecast.daily_forecasts

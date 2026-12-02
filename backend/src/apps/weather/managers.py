@@ -29,6 +29,38 @@ from src.utils.retry import with_retry_commit
 logger = logging.getLogger(__name__)
 
 
+WMO_RU_MAP = {
+    0: ("Ясно", "SUNNY"),
+    1: ("Преимущественно ясно", "SUNNY"),
+    2: ("Переменная облачность", "PARTLY_CLOUDY"),
+    3: ("Пасмурно", "CLOUDY"),
+    45: ("Туман", "FOG"),
+    48: ("Туман с изморозью", "FOG"),
+    51: ("Слабая морось", "DRIZZLE"),
+    53: ("Умеренная морось", "DRIZZLE"),
+    55: ("Сильная морось", "DRIZZLE"),
+    56: ("Слабая ледяная морось", "DRIZZLE"),
+    57: ("Сильная ледяная морось", "DRIZZLE"),
+    61: ("Небольшой дождь", "RAIN"),
+    63: ("Умеренный дождь", "RAIN"),
+    65: ("Сильный дождь", "RAIN"),
+    66: ("Небольшой ледяной дождь", "RAIN"),
+    67: ("Сильный ледяной дождь", "RAIN"),
+    71: ("Небольшой снег", "SNOW"),
+    73: ("Умеренный снег", "SNOW"),
+    75: ("Сильный снег", "SNOW"),
+    77: ("Снежные зёрна", "SNOW"),
+    80: ("Небольшие ливни", "RAIN"),
+    81: ("Умеренные ливни", "RAIN"),
+    82: ("Сильные ливни", "RAIN"),
+    85: ("Небольшие снегопады", "SNOW"),
+    86: ("Сильные снегопады", "SNOW"),
+    95: ("Гроза", "THUNDER"),
+    96: ("Гроза с небольшим градом", "THUNDER"),
+    99: ("Гроза с сильным градом", "THUNDER"),
+}
+
+
 class AbstractWeatherManager(ABC):
     """Интерфейс провайдера прогноза погоды."""
 
@@ -130,10 +162,12 @@ class WttrWeatherManager(AbstractWeatherManager):
         )
 
 
-@lru_cache
 def get_weather_provider() -> AbstractWeatherManager:
     """Возвращает провайдера погоды по умолчанию."""
-    return WttrWeatherManager()
+    name = SettingsManager.get(SettingsKey.WEATHER_API)
+    for provider in [WttrWeatherManager, OpenMeteoWeatherManager]:
+        if provider.name == name:
+            return provider()
 
 
 class WeatherManager:
@@ -280,7 +314,9 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
 
     name = WeatherAPIEnum.OPENMETEO.value
 
-    async def _get_geolocation(self, location: str):
+    @lru_cache
+    @staticmethod
+    async def _get_geolocation(location: str):
         async with AsyncXSMeteo() as client:
             try:
                 geolocs = await client.search_locations(name=location, count=1)
@@ -293,12 +329,105 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
             city = geolocs.results[0]
             return city.latitude, city.longitude
 
+    @staticmethod
+    def degrees_to_en(deg: float | None) -> str | None:
+        if deg is None:
+            return None
+        dirs = [
+            "NORTH",
+            "NORTH_NORTHEAST",
+            "NORTHEAST",
+            "EAST_NORTHEAST",
+            "EAST",
+            "EAST_SOUTHEAST",
+            "SOUTHEAST",
+            "SOUTH_SOUTHEAST",
+            "SOUTH",
+            "SOUTH_SOUTHWEST",
+            "SOUTHWEST",
+            "WEST_SOUTHWEST",
+            "WEST",
+            "WEST_NORTHWEST",
+            "NORTHWEST",
+            "NORTH_NORTHWEST",
+        ]
+        idx = int((deg + 11.25) / 22.5) % 16
+        return dirs[idx]
+
     async def get_weather(self, location: str) -> ForecastSchema:
-        lat, lon = await self._get_geolocation(location)
+        started = time.perf_counter()
+        lat, lon = await OpenMeteoWeatherManager._get_geolocation(location)
         async with AsyncXSMeteo() as client:
             try:
-                forecast = await client.get_forecast(latitude=lat, longitude=lon)
+                forecast = await client.get_forecast(
+                    latitude=lat,
+                    longitude=lon,
+                    current=[
+                        "temperature_2m",
+                        "apparent_temperature",
+                        "relative_humidity_2m",
+                        "cloud_cover",
+                        "wind_speed_10m",
+                        "wind_direction_10m",
+                        "precipitation",
+                        "pressure_msl",
+                        "visibility",
+                        "weather_code",
+                    ],
+                    daily=[
+                        "weather_code",
+                        "temperature_2m_max",
+                        "temperature_2m_min",
+                        "temperature_2m_mean",
+                    ],
+                    timezone="auto",
+                )
             except HTTPError as exc:
-                logger.warning("Ошибка получения прогноза: %s", exc)
-                raise AssertionError(f"Ошибка получения прогноза: {location}") from exc
-            return ForecastSchema.model_validate(forecast)
+                logger.warning(
+                    "Ошибка получения прогноза OpenMeteo, elapsed=%.2fs: %s",
+                    time.perf_counter() - started,
+                    exc,
+                )
+                raise AssertionError(
+                    f"Ошибка получения прогноза OpenMeteo: {location}"
+                ) from exc
+            else:
+                logger.info(
+                    "Получен прогноз погоды от OpenMeteo, elapsed=%.2fs",
+                    time.perf_counter() - started,
+                )
+
+            current = forecast.current
+            daily = forecast.daily
+            daily_forecasts = []
+            if daily and daily.get("time"):
+                for i, date_str in enumerate(daily["time"]):
+                    daily_forecasts.append(
+                        DailyForecast(
+                            date=date_str,
+                            highest_temperature=daily.get("temperature_2m_max")[i],
+                            lowest_temperature=daily.get("temperature_2m_min")[i],
+                            temperature=daily.get("temperature_2m_mean")[i],
+                        )
+                    )
+            descr, kind = WMO_RU_MAP.get(
+                current.get("weather_code"), ("Неизвестный тип погоды", "unknown")
+            )
+
+            return ForecastSchema(
+                location=location,
+                description=descr,
+                kind=kind,
+                temperature=current.get("temperature_2m"),
+                feels_like=current.get("apparent_temperature"),
+                humidity=current.get("relative_humidity_2m"),
+                cloud_cover=current.get("cloud_cover"),
+                wind_speed=current.get("wind_speed_10m"),
+                wind_direction=OpenMeteoWeatherManager.degrees_to_en(
+                    current.get("wind_direction_10m")
+                ),
+                precipitation=current.get("precipitation"),
+                pressure=current.get("pressure_msl"),
+                visibility=current.get("visibility"),
+                daily_forecasts=daily_forecasts,
+            )

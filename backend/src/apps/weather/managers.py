@@ -5,7 +5,6 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
 from typing import Annotated
 
 import aiohttp
@@ -162,12 +161,40 @@ class WttrWeatherManager(AbstractWeatherManager):
         )
 
 
-def get_weather_provider() -> AbstractWeatherManager:
-    """Возвращает провайдера погоды по умолчанию."""
-    name = SettingsManager.get(SettingsKey.WEATHER_API)
-    for provider in [WttrWeatherManager, OpenMeteoWeatherManager]:
+async def get_weather_provider(
+    settings_manager: Annotated[SettingsManager, Depends()],
+) -> AbstractWeatherManager:
+    """Возвращает провайдера погоды согласно настройке ``weather.api``."""
+    name = await settings_manager.get(SettingsKey.WEATHER_API)
+    for provider in (WttrWeatherManager, OpenMeteoWeatherManager):
         if provider.name == name:
             return provider()
+    logger.warning(
+        "Неизвестный weather.api=%r, использую провайдера по умолчанию %r",
+        name,
+        WttrWeatherManager.name,
+    )
+    return WttrWeatherManager()
+
+
+_refresh_locks: dict[tuple[str, str], asyncio.Lock] = {}
+
+
+def _get_refresh_lock(location: str, api: str) -> asyncio.Lock:
+    """Возвращает lock обновления кеша для пары ``(location, api)``.
+
+    Сериализует одновременные обновления одного и того же кеша в пределах
+    процесса. Без него два запроса на пустом кеше параллельно вставляют
+    строку в ``weather_forecasts`` и второй падает на
+    ``UNIQUE(location, api)``. Лок также убирает дублирующий запрос
+    к провайдеру.
+    """
+    key = (location, api)
+    lock = _refresh_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _refresh_locks[key] = lock
+    return lock
 
 
 class WeatherManager:
@@ -214,46 +241,55 @@ class WeatherManager:
         if cached is not None and not force and self._is_fresh(cached, now):
             return self._response(cached, is_stale=False)
 
-        try:
-            forecast = await self.provider.get_weather(location)
-        except Exception as exc:
-            logger.warning("Провайдер погоды недоступен: %s", exc)
-            if cached is not None:
-                logger.info(
-                    "Отдан устаревший прогноз: location=%s fetched_at=%s expires_at=%s",
-                    cached.location,
-                    cached.fetched_at,
-                    cached.expires_at,
-                )
-                return self._response(cached, is_stale=True)
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Не удалось получить прогноз погоды",
-            ) from exc
+        async with _get_refresh_lock(location, api):
+            # Пока ждали лок, кеш мог обновить параллельный запрос.
+            location, api, cached, now = await self._load_cache()
+            if cached is not None and not force and self._is_fresh(cached, now):
+                return self._response(cached, is_stale=False)
 
-        interval = max(
-            1,
-            await self.settings_manager.get_int(SettingsKey.WEATHER_REFRESH_INTERVAL),
-        )
-        fetched_at = datetime.now(UTC)
-        expires_at = fetched_at + timedelta(minutes=interval)
-        async with self.db.db_session() as session:
-            row = await self.repo.upsert(
-                session,
-                location=location,
-                api=api,
-                payload=forecast.model_dump(mode="json"),
-                fetched_at=fetched_at,
-                expires_at=expires_at,
+            try:
+                forecast = await self.provider.get_weather(location)
+            except Exception as exc:
+                logger.warning("Провайдер погоды недоступен: %s", exc)
+                if cached is not None:
+                    logger.info(
+                        "Отдан устаревший прогноз: location=%s fetched_at=%s "
+                        "expires_at=%s",
+                        cached.location,
+                        cached.fetched_at,
+                        cached.expires_at,
+                    )
+                    return self._response(cached, is_stale=True)
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Не удалось получить прогноз погоды",
+                ) from exc
+
+            interval = max(
+                1,
+                await self.settings_manager.get_int(
+                    SettingsKey.WEATHER_REFRESH_INTERVAL
+                ),
             )
-            await with_retry_commit(session)
-        logger.info(
-            "Прогноз погоды обновлён: location=%s fetched_at=%s expires_at=%s",
-            row.location,
-            row.fetched_at,
-            row.expires_at,
-        )
-        return self._response(row, is_stale=False)
+            fetched_at = datetime.now(UTC)
+            expires_at = fetched_at + timedelta(minutes=interval)
+            async with self.db.db_session() as session:
+                row = await self.repo.upsert(
+                    session,
+                    location=location,
+                    api=api,
+                    payload=forecast.model_dump(mode="json"),
+                    fetched_at=fetched_at,
+                    expires_at=expires_at,
+                )
+                await with_retry_commit(session)
+            logger.info(
+                "Прогноз погоды обновлён: location=%s fetched_at=%s expires_at=%s",
+                row.location,
+                row.fetched_at,
+                row.expires_at,
+            )
+            return self._response(row, is_stale=False)
 
     async def refresh_if_enabled(self) -> WeatherResponse | None:
         """Обновляет прогноз для cron, только если кеш устарел.
@@ -309,25 +345,32 @@ class WeatherManager:
         )
 
 
+_GEOLOCATION_CACHE: dict[str, tuple[float, float]] = {}
+
+
 class OpenMeteoWeatherManager(AbstractWeatherManager):
     """Менеджер погоды через OpenMeteo."""
 
     name = WeatherAPIEnum.OPENMETEO.value
 
-    @lru_cache
     @staticmethod
-    async def _get_geolocation(location: str):
+    async def _get_geolocation(location: str) -> tuple[float, float]:
+        """Возвращает координаты локации, кешируя результат в памяти."""
+        cached = _GEOLOCATION_CACHE.get(location)
+        if cached is not None:
+            return cached
         async with AsyncXSMeteo() as client:
             try:
                 geolocs = await client.search_locations(name=location, count=1)
             except HTTPError as exc:
                 logger.warning("Ошибка поиска локации: %s", exc)
                 raise AssertionError(f"Ошибка поиска локации: {location}") from exc
-            geolocs = await client.search_locations(name=location, count=1)
-            if not geolocs or not geolocs.results:
-                raise ValueError(f"Не найдена локация {location}")
-            city = geolocs.results[0]
-            return city.latitude, city.longitude
+        if not geolocs or not geolocs.results:
+            raise ValueError(f"Не найдена локация {location}")
+        city = geolocs.results[0]
+        coords = (city.latitude, city.longitude)
+        _GEOLOCATION_CACHE[location] = coords
+        return coords
 
     @staticmethod
     def degrees_to_en(deg: float | None) -> str | None:

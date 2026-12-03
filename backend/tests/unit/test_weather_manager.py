@@ -1,5 +1,6 @@
 """Тесты менеджера погоды: кеш, TTL и офлайн-фолбэк."""
 
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -15,6 +16,7 @@ from src.apps.weather.managers import (
     AbstractWeatherManager,
     WeatherManager,
     WttrWeatherManager,
+    get_weather_provider,
 )
 from src.apps.weather.repositories import WeatherForecastRepository
 from src.apps.weather.schemas import ForecastSchema
@@ -359,3 +361,55 @@ async def test_response_source_is_provider_name(manager):
     result = await manager.get_forecast()
 
     assert result.source == WeatherAPIEnum.WTTR.value
+
+
+@pytest.mark.asyncio
+async def test_get_weather_provider_reads_setting(async_session_maker):
+    """Провайдер выбирается по настройке weather.api (регрессия cron)."""
+    invalidate_settings_cache()
+    db = DBDependency(async_session_maker)
+    settings_manager = SettingsManager(db=db, repo=SettingsRepository())
+    await settings_manager.set(SettingsKey.WEATHER_API, WeatherAPIEnum.OPENMETEO.value)
+
+    provider = await get_weather_provider(settings_manager)
+
+    assert provider.name == WeatherAPIEnum.OPENMETEO.value
+
+
+class SlowProvider(AbstractWeatherManager):
+    """Провайдер с задержкой, чтобы смоделировать одновременные запросы."""
+
+    name = WeatherAPIEnum.WTTR.value
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def get_weather(self, location: str) -> ForecastSchema:
+        self.calls += 1
+        await asyncio.sleep(0.02)
+        return ForecastSchema(location=location, temperature=1.0)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_requests_do_not_break_upsert(async_session_maker):
+    """Два одновременных запроса не должны падать на UNIQUE(location, api)."""
+    invalidate_settings_cache()
+    db = DBDependency(async_session_maker)
+    provider = SlowProvider()
+    manager = WeatherManager(
+        db=db,
+        settings_manager=SettingsManager(db=db, repo=SettingsRepository()),
+        repo=WeatherForecastRepository(),
+        provider=provider,
+    )
+
+    results = await asyncio.gather(
+        manager.get_forecast(),
+        manager.get_forecast(),
+        return_exceptions=True,
+    )
+
+    errors = [r for r in results if isinstance(r, Exception)]
+    assert errors == [], f"одновременные запросы упали: {errors!r}"
+    # Второй запрос дождался лока и взял свежий кеш — провайдер вызван один раз.
+    assert provider.calls == 1

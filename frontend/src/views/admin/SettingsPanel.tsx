@@ -164,6 +164,7 @@ export function SettingsPanel({ onSaved }: SettingsPanelProps) {
           onChange={(e) => setWeatherApi(e.target.value as WeatherApi)}
         >
           <option value="wttr.in">wttr.in</option>
+          <option value="openmeteo">OpenMeteo</option>
         </select>
       </label>
 

@@ -5,7 +5,7 @@ import type { ScheduleMode } from "../../types/schedule";
 const ADMIN_API_PATH = "/admin";
 
 /** Провайдер прогноза погоды. */
-export type WeatherApi = "wttr.in";
+export type WeatherApi = "wttr.in" | "openmeteo";
 
 /** Настройки приложения, отдаваемые админ-API. */
 export interface AdminSettings {

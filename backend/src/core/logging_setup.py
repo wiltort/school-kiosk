@@ -1,22 +1,4 @@
-"""Настройка логирования бэкенда.
-
-В dev-режиме достаточно вывода в stderr, но в релизе (PyInstaller) бэкенд
-запускается Rust-оболочкой Tauri с перенаправлением stdout/stderr в каналы,
-которые никто не читает:
-
-* при ошибке до инициализации логов сообщение просто теряется (окно у приложения
-  нет, а Rust читает только код возврата процесса);
-* при большом объёме вывода канал (64 КБ) переполняется, и процесс блокируется
-  на записи — выглядит как «зависший» бэкенд.
-
-Поэтому помимо консоли пишем лог в файл ``<data_dir>/logs/backend.log`` — тот же
-каталог, где Rust-оболочка хранит ``update.log``. Файл ротируется по размеру.
-
-Инициализация выполняется на этапе импорта ``src.main`` (до создания FastAPI-
-приложения) и повторно внутри lifespan вокруг миграций: ``alembic/env.py``
-вызывает ``fileConfig``, который может переопределить корневой логгер.
-Повторные вызовы идемпотентны — хендлеры не дублируются.
-"""
+"""Настройка логирования бэкенда."""
 
 import logging
 import sys
@@ -28,9 +10,6 @@ MAX_BYTES = 1_000_000
 BACKUP_COUNT = 3
 ENCODING = "utf-8"
 
-# Атрибут-маркер на наших хендлерах: позволяет не добавлять дубликаты при
-# повторных вызовах setup_logging() (в том числе после переконфигурации
-# logging внутри alembic/env.py).
 _MARKER_ATTR = "_school_kiosk_handler"
 _MARKER_FILE = "file"
 _MARKER_CONSOLE = "console"
@@ -73,7 +52,6 @@ def setup_logging(
     root.setLevel(level)
     formatter = logging.Formatter(log_format, datefmt=datefmt)
 
-    # Файловый лог — главный источник диагностики в релизе.
     if data_dir is not None:
         path = log_file_path(data_dir)
         try:
@@ -97,10 +75,8 @@ def setup_logging(
                     "Не удалось открыть файл лога %s", path
                 )
 
-    # Консоль (stderr): видна в dev; в релизе uvicorn также пишет туда.
     console = logging.StreamHandler(sys.stderr)
     console.setFormatter(formatter)
     _install(root, console, _MARKER_CONSOLE)
 
-    # Умеряем шум от библиотек: SQLAlchemy сам пишет в свой логгер.
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)

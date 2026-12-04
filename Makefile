@@ -95,7 +95,8 @@ test-integration: ## Запустить только integration-тесты
 
 .PHONY: test-weather-live
 test-weather-live: ## Живые тесты реального API погоды (нужна сеть; не входит в pre-commit)
-	WEATHER_LIVE_TESTS=1 poetry -C $(BACKEND) run pytest tests/integration/test_weather_live.py -v
+	WEATHER_LIVE_TESTS=1 \
+	poetry -C $(BACKEND) run pytest tests/integration/test_weather_live.py -v
 
 .PHONY: test-performance
 test-performance: ## Запустить нагрузочные тесты

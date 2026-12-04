@@ -7,7 +7,6 @@ const ADMIN_API_PATH = "/admin";
 /** Провайдер прогноза погоды. */
 export type WeatherApi = "wttr.in" | "openmeteo";
 
-/** Настройки приложения, отдаваемые админ-API. */
 export interface AdminSettings {
   /** Каталог локальных расписаний; null — значение по умолчанию. */
   local_image_dir: string | null;
@@ -33,7 +32,6 @@ export interface AdminSettings {
   announcements_ticker_enabled: boolean;
 }
 
-/** Значения настроек, отправляемые на сохранение (PUT). */
 export interface AdminSettingsUpdate {
   local_image_dir: string | null;
   schedule_mode: ScheduleMode;
@@ -47,7 +45,6 @@ export interface AdminSettingsUpdate {
   announcements_ticker_enabled: boolean;
 }
 
-/** Возвращает текущие настройки админки. Требует действующий токен. */
 export async function fetchAdminSettings(): Promise<AdminSettings> {
   const token = requireAdminToken();
   const { apiBaseUrl } = getKioskConfig();
@@ -60,12 +57,6 @@ export async function fetchAdminSettings(): Promise<AdminSettings> {
   return (await response.json()) as AdminSettings;
 }
 
-/**
- * Сохраняет настройки админки. Требует действующий токен.
- *
- * Пустая строка/null для папки локальных расписаний и приветственного
- * сообщения сбрасывает значение в дефолт.
- */
 export async function updateAdminSettings(
   settings: AdminSettingsUpdate
 ): Promise<AdminSettings> {

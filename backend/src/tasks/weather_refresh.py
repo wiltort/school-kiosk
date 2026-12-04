@@ -24,12 +24,7 @@ async def _build_manager() -> WeatherManager:
 
 
 async def run_weather_refresh() -> None:
-    """Обновляет прогноз, если погода включена и кеш устарел.
-
-    Задача запускается часто (каждые 5 минут), но фактический запрос
-    к провайдеру выполняется только по истечении TTL из настройки
-    ``weather.refresh_interval_minutes``.
-    """
+    """Обновляет прогноз, если погода включена и кеш устарел."""
     manager = await _build_manager()
     try:
         result = await manager.refresh_if_enabled()

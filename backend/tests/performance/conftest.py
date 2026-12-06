@@ -88,7 +88,11 @@ class FakeWeatherProvider(AbstractWeatherManager):
             ],
         )
 
-    async def get_weather(self, location: str) -> ForecastSchema:
+    async def get_weather(
+        self,
+        location: str,
+        use_cache: bool = False,  # noqa ARG002
+    ) -> ForecastSchema:
         """Возвращает прогноз, имитируя задержку внешнего API."""
         self.calls += 1
         if self.latency:

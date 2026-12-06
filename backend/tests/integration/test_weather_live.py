@@ -43,7 +43,11 @@ class _CountingProvider(AbstractWeatherManager):
         self._inner = WttrWeatherManager()
         self.calls = 0
 
-    async def get_weather(self, location: str) -> ForecastSchema:
+    async def get_weather(
+        self,
+        location: str,
+        use_cache: bool = False,  # noqa: ARG002
+    ) -> ForecastSchema:
         self.calls += 1
         return await self._inner.get_weather(location)
 

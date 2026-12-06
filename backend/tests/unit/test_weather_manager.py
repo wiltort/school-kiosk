@@ -37,7 +37,11 @@ class FakeProvider(AbstractWeatherManager):
         self.error: Exception | None = None
         self.forecast = ForecastSchema(location="Москва", temperature=12.5)
 
-    async def get_weather(self, location: str) -> ForecastSchema:
+    async def get_weather(
+        self,
+        location: str,
+        use_cache: bool = False,  # noqa: ARG002
+    ) -> ForecastSchema:
         self.calls += 1
         self.locations.append(location)
         if self.error is not None:
@@ -384,7 +388,11 @@ class SlowProvider(AbstractWeatherManager):
     def __init__(self) -> None:
         self.calls = 0
 
-    async def get_weather(self, location: str) -> ForecastSchema:
+    async def get_weather(
+        self,
+        location: str,
+        use_cache: bool = False,  # noqa ARG002
+    ) -> ForecastSchema:
         self.calls += 1
         await asyncio.sleep(0.02)
         return ForecastSchema(location=location, temperature=1.0)

@@ -66,7 +66,7 @@ class AbstractWeatherManager(ABC):
     name: str
 
     @abstractmethod
-    async def get_weather(self, location: str) -> ForecastSchema:
+    async def get_weather(self, location: str, use_cache: bool) -> ForecastSchema:
         """Возвращает прогноз для указанной локации."""
 
 
@@ -90,11 +90,16 @@ class WttrWeatherManager(AbstractWeatherManager):
     _max_attempts = 3
     _retry_backoff = (3.0, 6.0)
 
-    async def get_weather(self, location: str) -> ForecastSchema:
-        for attempt in range(1, self._max_attempts + 1):
+    async def get_weather(
+        self, location: str, use_cache: bool = False
+    ) -> ForecastSchema:
+
+        max_attempts = 1 if use_cache else self._max_attempts
+        for attempt in range(1, max_attempts + 1):
             started = time.perf_counter()
             try:
-                forecast = await self._fetch(location)
+                timeout = 10 if use_cache else None
+                forecast = await self._fetch(location, timeout=timeout)
             except (TimeoutError, aiohttp.ClientError) as exc:
                 logger.warning(
                     "Запрос к wttr.in не удался (попытка %d/%d): "
@@ -120,12 +125,14 @@ class WttrWeatherManager(AbstractWeatherManager):
 
         raise AssertionError("unreachable: get_weather loop must return or raise")
 
-    async def _fetch(self, location: str) -> ForecastSchema:
+    async def _fetch(self, location: str, timeout: int | None = None) -> ForecastSchema:
         """Выполняет один запрос к wttr.in и маппит ответ библиотеки."""
         async with (
             aiohttp.ClientSession(
-                timeout=self._timeout,
-                connector=aiohttp.TCPConnector(ssl=False),
+                timeout=aiohttp.ClientTimeout(total=timeout)
+                if timeout is not None
+                else self._timeout,
+                connector=aiohttp.TCPConnector(),
             ) as session,
             python_weather.Client(
                 unit=python_weather.METRIC,
@@ -217,6 +224,7 @@ class WeatherManager:
         *,
         force: bool = False,
         require_enabled: bool = False,
+        use_cache: bool = False,
     ) -> WeatherResponse:
         """Возвращает прогноз из кеша или от провайдера.
 
@@ -241,14 +249,21 @@ class WeatherManager:
         if cached is not None and not force and self._is_fresh(cached, now):
             return self._response(cached, is_stale=False)
 
+        if use_cache and cached is not None and not force:
+            return self._response(cached, is_stale=True)
+
         async with _get_refresh_lock(location, api):
-            # Пока ждали лок, кеш мог обновить параллельный запрос.
             location, api, cached, now = await self._load_cache()
             if cached is not None and not force and self._is_fresh(cached, now):
                 return self._response(cached, is_stale=False)
 
+            if use_cache and cached is not None and not force:
+                return self._response(cached, is_stale=True)
+
             try:
-                forecast = await self.provider.get_weather(location)
+                forecast = await self.provider.get_weather(
+                    location, use_cache=use_cache
+                )
             except Exception as exc:
                 logger.warning("Провайдер погоды недоступен: %s", exc)
                 if cached is not None:
@@ -354,12 +369,17 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
     name = WeatherAPIEnum.OPENMETEO.value
 
     @staticmethod
-    async def _get_geolocation(location: str) -> tuple[float, float]:
+    async def _get_geolocation(
+        location: str, timeout: float | None = None
+    ) -> tuple[float, float]:
         """Возвращает координаты локации, кешируя результат в памяти."""
         cached = _GEOLOCATION_CACHE.get(location)
         if cached is not None:
             return cached
-        async with AsyncXSMeteo() as client:
+        params = {}
+        if timeout is not None:
+            params["timeout"] = timeout
+        async with AsyncXSMeteo(**params) as client:
             try:
                 geolocs = await client.search_locations(name=location, count=1)
             except HTTPError as exc:
@@ -397,10 +417,16 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
         idx = int((deg + 11.25) / 22.5) % 16
         return dirs[idx]
 
-    async def get_weather(self, location: str) -> ForecastSchema:
+    async def get_weather(
+        self, location: str, use_cache: bool = False
+    ) -> ForecastSchema:
         started = time.perf_counter()
-        lat, lon = await OpenMeteoWeatherManager._get_geolocation(location)
-        async with AsyncXSMeteo() as client:
+        params = {}
+        if use_cache:
+            params["timeout"] = 10.0
+        lat, lon = await OpenMeteoWeatherManager._get_geolocation(location, **params)
+
+        async with AsyncXSMeteo(**params) as client:
             try:
                 forecast = await client.get_forecast(
                     latitude=lat,

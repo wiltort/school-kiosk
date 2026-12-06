@@ -23,9 +23,9 @@ async def get_forecast(
     response: Response,
     manager: Annotated[WeatherManager, Depends()],
 ) -> WeatherResponse:
-    """Публичный прогноз погоды (из кеша или от провайдера)."""
+    """Публичный прогноз погоды (из кеша)."""
     _disable_http_cache(response)
-    return await manager.get_forecast(require_enabled=True)
+    return await manager.get_forecast(require_enabled=True, use_cache=True)
 
 
 @admin_weather_router.post("/refresh", response_model=WeatherResponse)

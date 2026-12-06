@@ -126,8 +126,6 @@ async def run_load(
                 response = await request()
                 statuses.append(response.status_code)
             except Exception:
-                # Сетевой/прикладной сбой фиксируем как статус 0, чтобы тест
-                # мог отчитаться о нём, а не упасть на первом исключении.
                 statuses.append(0)
             finally:
                 latencies.append(time.perf_counter() - started)

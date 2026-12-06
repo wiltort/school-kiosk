@@ -100,13 +100,7 @@ class FakeWeatherProvider(AbstractWeatherManager):
 
 @pytest_asyncio.fixture(autouse=True)
 async def _reset_weather_module_state():
-    """Сбрасывает глобальное состояние погоды между тестами.
-
-    ``_refresh_locks`` и ``_GEOLOCATION_CACHE`` — модульные словари, а
-    pytest-asyncio создаёт новый event loop на каждый тест. Без очистки
-    ``asyncio.Lock`` из предыдущего цикла попадёт в следующий и упадёт с
-    ошибкой «attached to a different loop».
-    """
+    """Сбрасывает глобальное состояние погоды между тестами."""
     invalidate_settings_cache()
     weather_managers._refresh_locks.clear()  # noqa: SLF001
     weather_managers._GEOLOCATION_CACHE.clear()  # noqa: SLF001
@@ -118,12 +112,7 @@ async def _reset_weather_module_state():
 
 @pytest_asyncio.fixture
 async def perf_engine(tmp_path) -> AsyncIterator[AsyncEngine]:
-    """Файловая SQLite-БД для нагрузочных тестов.
-
-    In-memory ``StaticPool`` из общего conftest не подходит для параллельных
-    запросов: все сессии делят одно соединение. Файловая БД с WAL допускает
-    конкурентные чтения и сериализует записи так же, как в проде.
-    """
+    """Файловая SQLite-БД для нагрузочных тестов."""
     db_path = tmp_path / "performance.db"
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{db_path.as_posix()}",

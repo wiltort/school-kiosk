@@ -411,5 +411,4 @@ async def test_concurrent_requests_do_not_break_upsert(async_session_maker):
 
     errors = [r for r in results if isinstance(r, Exception)]
     assert errors == [], f"одновременные запросы упали: {errors!r}"
-    # Второй запрос дождался лока и взял свежий кеш — провайдер вызван один раз.
     assert provider.calls == 1

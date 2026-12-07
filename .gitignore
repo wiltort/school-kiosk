@@ -162,3 +162,4 @@ src-tauri/binaries/
 data/
 tmp-data/
 .gigaide/
+.gigacode_vsc/

@@ -8,6 +8,7 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.14,<3.16"
 dependencies = [
+    "aiohttp (>=3.14.5,<4.0.0)",
     "aiosqlite (>=0.21.0,<1.0.0)",
     "fastapi (>=0.141.1,<0.142.0)",
     "pydantic-settings (>=2.14.2,<3.0.0)",
@@ -18,7 +19,8 @@ dependencies = [
     "python-multipart (>=0.0.32,<0.0.33)",
     "fastapi-crons (>=2.5.0,<3.0.0)",
     "bcrypt (>=5.0.0,<6.0.0)",
-    "python-weather (>=2.2.6,<3.0.0)",
+    "python-weather (>=2.2.8,<3.0.0)",
+    "xsmeteo (>=0.1.1,<0.2.0)",
 ]
 
 [tool.poetry]
@@ -32,14 +34,14 @@ build-backend = "poetry.core.masonry.api"
 dev = [
     "black (>=26.5.1,<27.0.0)",
     "flake8 (>=7.3.0,<8.0.0)",
-    "httpx2 (>=2.9.1,<3.0.0)",
     "isort (>=8.0.1,<9.0.0)",
     "pre-commit (>=4.6.1,<5.0.0)",
     "ruff (>=0.16.1,<0.17.0)",
     "pytest (>=9.1.1,<10.0.0)",
     "pytest-cov (>=6.0.0,<7.0.0)",
     "pyinstaller (>=6.22.2,<7.0.0)",
-    "freezegun (>=1.5.5,<2.0.0)"
+    "freezegun (>=1.5.5,<2.0.0)",
+    "httpx2 (>=2.18.0,<3.0.0)",
 ]
 
 # ============================================================
@@ -122,6 +124,8 @@ pythonpath = ["src"]
 filterwarnings = ["ignore::pytest.PytestCollectionWarning"]
 markers = [
     "slow: тесты которые долго выполняются",
+    "network: тесты, обращающиеся к реальным внешним сервисам (по умолчанию пропускаются; запуск: WEATHER_LIVE_TESTS=1)",
+    "performance: нагрузочные тесты скорости эндпойнтов (по умолчанию пропускаются; запуск: RUN_PERFORMANCE_TESTS=1)",
 ]
 
 [project.scripts]

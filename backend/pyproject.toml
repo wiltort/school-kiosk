@@ -1,6 +1,6 @@
 [project]
 name = "SchoolKioskBackend"
-version = "0.5.0"
+version = "0.6.2"
 description = "Backend for School Kiosk"
 authors = [
     {name = "Wiltort",email = "wiltort21@gmail.com"}

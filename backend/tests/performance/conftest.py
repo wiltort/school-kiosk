@@ -17,7 +17,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from sqlalchemy import event
@@ -215,7 +215,7 @@ def _restore_dependencies(previous: dict) -> None:
 async def perf_client(
     perf_db,
     fake_provider: FakeWeatherProvider,
-) -> AsyncIterator[httpx.AsyncClient]:
+) -> AsyncIterator[httpx2.AsyncClient]:
     """Асинхронный HTTP-клиент к приложению с фейковым провайдером погоды."""
     previous = _override_dependencies(
         {
@@ -223,9 +223,9 @@ async def perf_client(
             get_weather_provider: lambda: fake_provider,
         }
     )
-    transport = httpx.ASGITransport(app=app)
+    transport = httpx2.ASGITransport(app=app)
     try:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             transport=transport,
             base_url="http://performance.test",
         ) as client:
@@ -237,12 +237,12 @@ async def perf_client(
 @pytest_asyncio.fixture
 async def perf_client_real_provider(
     perf_db,
-) -> AsyncIterator[httpx.AsyncClient]:
+) -> AsyncIterator[httpx2.AsyncClient]:
     """HTTP-клиент с реальным провайдером (для live-теста, нужна сеть)."""
     previous = _override_dependencies({get_db_dependency: lambda: perf_db})
-    transport = httpx.ASGITransport(app=app)
+    transport = httpx2.ASGITransport(app=app)
     try:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             transport=transport,
             base_url="http://performance.test",
         ) as client:
@@ -252,7 +252,7 @@ async def perf_client_real_provider(
 
 
 @pytest_asyncio.fixture
-async def admin_headers(perf_client: httpx.AsyncClient) -> dict[str, str]:
+async def admin_headers(perf_client: httpx2.AsyncClient) -> dict[str, str]:
     """Логинится дефолтным админом и возвращает заголовок авторизации."""
     response = await perf_client.post(
         "/api/v1/admin/login",

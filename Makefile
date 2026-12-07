@@ -100,7 +100,7 @@ test-weather-live: ## Живые тесты реального API погоды 
 
 .PHONY: test-performance
 test-performance: ## Запустить нагрузочные тесты
-	RUN_PERFORMANCE_TESTS=1 BACKEND_LOG_LEVEL="WARNING" \
+	RUN_PERFORMANCE_TESTS=1 BACKEND_LOG_LEVEL="WARNING" WEATHER_LIVE_TESTS="1" \
 	poetry -C $(BACKEND) run pytest tests/performance -m performance -s -q
 
 .PHONY: test-coverage

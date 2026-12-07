@@ -17,7 +17,7 @@ export function useWeatherForecast() {
     queryKey: weatherKeys.forecast(config.weatherLocation),
     queryFn: ({ signal }) => fetchWeatherForecast(signal),
     staleTime: 0,
-    gcTime: 0,
+    gcTime: 5 * 60 * 1000,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,

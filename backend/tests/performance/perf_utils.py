@@ -8,9 +8,9 @@ from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-import httpx
+import httpx2
 
-RequestCallable = Callable[[], Awaitable[httpx.Response]]
+RequestCallable = Callable[[], Awaitable[httpx2.Response]]
 
 
 def env_float(name: str, default: float) -> float:

@@ -10,7 +10,7 @@ from typing import Annotated
 import aiohttp
 import python_weather
 from fastapi import Depends, HTTPException, status
-from xsmeteo import AsyncXSMeteo, HTTPError
+from xsmeteo import AsyncXSMeteo, ForecastResponse, HTTPError
 
 from src.apps.settings.managers import SettingsManager
 from src.apps.weather.repositories import WeatherForecastRepository
@@ -105,19 +105,19 @@ class WttrWeatherManager(AbstractWeatherManager):
                     "Запрос к wttr.in не удался (попытка %d/%d): "
                     "location=%s elapsed=%.2fs: %r",
                     attempt,
-                    self._max_attempts,
+                    max_attempts,
                     location,
                     time.perf_counter() - started,
                     exc,
                 )
-                if attempt >= self._max_attempts:
+                if attempt >= max_attempts:
                     raise
                 await asyncio.sleep(self._retry_backoff[attempt - 1])
             else:
                 logger.info(
                     "Ответ wttr.in получен (попытка %d/%d): location=%s elapsed=%.2fs",
                     attempt,
-                    self._max_attempts,
+                    max_attempts,
                     location,
                     time.perf_counter() - started,
                 )
@@ -384,9 +384,15 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
                 geolocs = await client.search_locations(name=location, count=1)
             except HTTPError as exc:
                 logger.warning("Ошибка поиска локации: %s", exc)
-                raise AssertionError(f"Ошибка поиска локации: {location}") from exc
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Ошибка поиска локации: {location}",
+                ) from exc
         if not geolocs or not geolocs.results:
-            raise ValueError(f"Не найдена локация {location}")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Не найдена локация {location}",
+            )
         city = geolocs.results[0]
         coords = (city.latitude, city.longitude)
         _GEOLOCATION_CACHE[location] = coords
@@ -425,10 +431,12 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
         if use_cache:
             params["timeout"] = 10.0
         lat, lon = await OpenMeteoWeatherManager._get_geolocation(location, **params)
+        if use_cache:
+            params["timeout"] = 14 - (time.perf_counter() - started)
 
         async with AsyncXSMeteo(**params) as client:
             try:
-                forecast = await client.get_forecast(
+                forecast: ForecastResponse = await client.get_forecast(
                     latitude=lat,
                     longitude=lon,
                     current=[
@@ -457,8 +465,9 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
                     time.perf_counter() - started,
                     exc,
                 )
-                raise AssertionError(
-                    f"Ошибка получения прогноза OpenMeteo: {location}"
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"Ошибка получения прогноза OpenMeteo: {location}",
                 ) from exc
             else:
                 logger.info(
@@ -471,17 +480,28 @@ class OpenMeteoWeatherManager(AbstractWeatherManager):
             daily_forecasts = []
             if daily and daily.get("time"):
                 for i, date_str in enumerate(daily["time"]):
-                    daily_forecasts.append(
-                        DailyForecast(
-                            date=date_str,
-                            highest_temperature=daily.get("temperature_2m_max")[i],
-                            lowest_temperature=daily.get("temperature_2m_min")[i],
-                            temperature=daily.get("temperature_2m_mean")[i],
+                    try:
+                        daily_forecasts.append(
+                            DailyForecast(
+                                date=str(date_str) if date_str else "",
+                                highest_temperature=float(
+                                    daily.get("temperature_2m_max")[i]
+                                )
+                                if daily.get("temperature_2m_max")
+                                else 0,
+                                lowest_temperature=daily.get("temperature_2m_min")[i],
+                                temperature=daily.get("temperature_2m_mean")[i],
+                            )
                         )
-                    )
-            descr, kind = WMO_RU_MAP.get(
-                current.get("weather_code"), ("Неизвестный тип погоды", "unknown")
-            )
+                    except IndexError:
+                        logger.warning("Ошибка парсинга ответа от OpenMeteo")
+            try:
+                descr, kind = WMO_RU_MAP.get(
+                    current.get("weather_code"), ("Неизвестный тип погоды", "unknown")
+                )
+            except Exception:
+                logger.warning("Ошибка парсинга ответа от OpenMeteo")
+                descr, kind = "Неизвестный тип погоды", "unknown"
 
             return ForecastSchema(
                 location=location,

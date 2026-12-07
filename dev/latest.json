@@ -1,11 +1,11 @@
 {
-  "version": "0.5.0-dev.39",
+  "version": "0.5.0-dev.41",
   "notes": "",
-  "pub_date": "2026-11-30T04:42:55Z",
+  "pub_date": "2026-12-07T05:31:01Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSVXVEMnV1S0JDQU9EbkJGNmpTTFI3ZTVoOGRHZnNNRGljdnFsRFVoK2d5aUJPTDZva21nRmxkNUZyUjIyNmNEbGJPRXlFUEZYODBrdzhUNERVdkY5K3hidHlmUlcwMXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDEzNzY2CWZpbGU6U2Nob29sIEtpb3NrXzAuNS4wLWRldi4zOV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC41LjAtZGV2LjM5CjIrdkNtT2xaT0VIaGhQWkdvZHZqQmkwTk53Y3daWGVSQXJZZGZOU1RXQ0doZUdWNkM5T3IxRzBjSEJxT1VCVjYzY0Z3NmZGNk1zM2M5akZmZ2RRSUN3PT0K",
-      "url": "https://github.com/wiltort/school-kiosk/releases/download/dev-v0.5.0-dev.39/School.Kiosk_0.5.0-dev.39_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSVXVEMnV1S0JDQUJTT1dEVi95Z3gvTjlEWVJkUmMvM2NxSlRXVFByMFhxUTZ1VXNSTjRGSzlmL25pTktIVUY4RlE1ZTZWRkxPUnZRa040NHFHUUhjSmxIT2FrNmdtVVFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjIxNDUxCWZpbGU6U2Nob29sIEtpb3NrXzAuNS4wLWRldi40MV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC41LjAtZGV2LjQxCkwyYm1ucEtEZEg1U1hTcENFMzVDQVdodEJHWGkrUVp1VVhZSWJLaUMrYjRWR2lPL3FBT1FzQ3NSK1dQSTA3ODIvczRMclEyUHBTa21KZDhWVWFsYkNnPT0K",
+      "url": "https://github.com/wiltort/school-kiosk/releases/download/dev-v0.5.0-dev.41/School.Kiosk_0.5.0-dev.41_x64-setup.exe"
     }
   }
 }

@@ -65,15 +65,8 @@ async def _resolve_runtime_path(
 
 
 async def _bootstrap_runtime(db: DBDependency) -> None:
-    """Загружает настройки из БД и применяет их к процессу.
+    """Загружает настройки из БД и применяет их к процессу."""
 
-    Выполняется после ``apply_schema``: таблицы уже существуют, а legacy
-    ``settings.json`` перенесён в ``app_settings``. Здесь заполняется
-    :data:`runtime_paths`: каталог статики задаётся настройкой в БД, поэтому
-    раздача ``/uploads`` разрешает его на каждый запрос (см. ``_mount_uploads``).
-    """
-    # Приоритет источников: текущий файл настроек бэкенда (обновление с
-    # предыдущей версии), затем seed-файл установщика Tauri (чистая установка).
     legacy_file = settings.data_dir / APP_SETTINGS_FILE
     if not legacy_file.is_file():
         legacy_file = settings.legacy_settings_file
@@ -144,11 +137,7 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def _log_api_requests(request: Request, call_next):
-        """Диагностика: логирует все API-запросы (метод, путь, статус, origin).
-
-        Нужен, чтобы отличать «запрос не дошёл до бэкенда» от «дошёл и получил
-        404/503». Без этого uvicorn access-log в ``backend.log`` не попадает.
-        """
+        """Диагностика: логирует все API-запросы (метод, путь, статус, origin)."""
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             logger.info(

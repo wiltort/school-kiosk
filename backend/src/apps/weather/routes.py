@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from src.apps.admin.auth import get_current_admin_dependency
 from src.apps.admin.schemas import AdminTokenSchema
@@ -11,16 +11,26 @@ weather_router = APIRouter(prefix="/weather", tags=["weather"])
 admin_weather_router = APIRouter(prefix="/admin/weather", tags=["admin_weather"])
 
 
+def _disable_http_cache(response: Response) -> None:
+    """Запрещает HTTP-кеширование ответов с прогнозом."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
+
 @weather_router.get("/forecast", response_model=WeatherResponse)
 async def get_forecast(
+    response: Response,
     manager: Annotated[WeatherManager, Depends()],
 ) -> WeatherResponse:
-    """Публичный прогноз погоды (из кеша или от провайдера)."""
-    return await manager.get_forecast(require_enabled=True)
+    """Публичный прогноз погоды (из кеша)."""
+    _disable_http_cache(response)
+    return await manager.get_forecast(require_enabled=True, use_cache=True)
 
 
 @admin_weather_router.post("/refresh", response_model=WeatherResponse)
 async def refresh_forecast(
+    response: Response,
     manager: Annotated[WeatherManager, Depends()],
     _: Annotated[AdminTokenSchema, Depends(get_current_admin_dependency)],
 ) -> WeatherResponse:
@@ -30,10 +40,11 @@ async def refresh_forecast(
         HTTPException: 503, если провайдер недоступен и вместо свежего
             прогноза отдан устаревший кеш.
     """
-    response = await manager.get_forecast(force=True)
-    if response.is_stale:
+    _disable_http_cache(response)
+    forecast = await manager.get_forecast(force=True)
+    if forecast.is_stale:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Провайдер погоды недоступен, показан устаревший прогноз",
         )
-    return response
+    return forecast

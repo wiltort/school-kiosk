@@ -35,24 +35,72 @@ export interface WeatherResponse {
   source: string;
 }
 
-/** Загружает прогноз погоды с публичного эндпоинта. */
-export async function fetchWeatherForecast(): Promise<WeatherResponse> {
-  const { apiBaseUrl } = getKioskConfig();
-  const url = `${apiBaseUrl}/weather/forecast`;
-  // Диагностика: видно фактический URL (origin + префикс) и ответ бэкенда.
-  console.info("[weather] fetch:", url, "origin:", window.location.origin);
-  const response = await fetch(url, {
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    let body = "";
-    try {
-      body = await response.text();
-    } catch {
-      /* ignore */
-    }
-    console.warn("[weather] HTTP", response.status, "body:", body);
-    throw new Error(`Ошибка загрузки прогноза погоды: HTTP ${response.status}`);
+/** Таймаут запроса прогноза, мс. */
+const REQUEST_TIMEOUT_MS = 15_000;
+
+/** Ошибка запроса прогноза с HTTP-статусом (если он был получен). */
+export class WeatherRequestError extends Error {
+  /** HTTP-статус ответа бэкенда. */
+  readonly status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "WeatherRequestError";
+    this.status = status;
   }
-  return (await response.json()) as WeatherResponse;
+}
+
+/**
+ * Загружает прогноз погоды с публичного эндпоинта.
+ * @param signal Сигнал отмены (например, от React Query при размонтировании).
+ * @throws WeatherRequestError при ошибке сети, таймауте или HTTP-ошибке.
+ */
+export async function fetchWeatherForecast(
+  signal?: AbortSignal
+): Promise<WeatherResponse> {
+  const { apiBaseUrl } = getKioskConfig();
+  const url = `${apiBaseUrl}/weather/forecast?t=${Date.now()}`;
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => {
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort);
+
+  try {
+    const response = await fetch(url, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const body = (await response.json()) as { detail?: string };
+        detail = body.detail ?? "";
+      } catch {
+        /* ignore: тело ответа может быть не JSON */
+      }
+      throw new WeatherRequestError(
+        detail || `Ошибка загрузки прогноза погоды: HTTP ${response.status}`,
+        response.status
+      );
+    }
+    return (await response.json()) as WeatherResponse;
+  } catch (error) {
+    if (error instanceof WeatherRequestError) {
+      throw error;
+    }
+    if (controller.signal.aborted) {
+      throw new WeatherRequestError(
+        signal?.aborted
+          ? "Запрос прогноза отменён"
+          : "Превышено время ожидания ответа сервера"
+      );
+    }
+    throw new WeatherRequestError("Не удалось связаться с сервером погоды");
+  } finally {
+    window.clearTimeout(timeoutId);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }

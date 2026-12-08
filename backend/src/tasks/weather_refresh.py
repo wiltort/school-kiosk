@@ -11,25 +11,21 @@ from src.core.database import get_db_dependency
 logger = logging.getLogger(__name__)
 
 
-def _build_manager() -> WeatherManager:
+async def _build_manager() -> WeatherManager:
     """Собирает ``WeatherManager`` вне FastAPI-DI (для планировщика)."""
     db = get_db_dependency()
+    settings_manager = SettingsManager(db=db, repo=SettingsRepository())
     return WeatherManager(
         db=db,
-        settings_manager=SettingsManager(db=db, repo=SettingsRepository()),
+        settings_manager=settings_manager,
         repo=WeatherForecastRepository(),
-        provider=get_weather_provider(),
+        provider=await get_weather_provider(settings_manager),
     )
 
 
 async def run_weather_refresh() -> None:
-    """Обновляет прогноз, если погода включена и кеш устарел.
-
-    Задача запускается часто (каждые 5 минут), но фактический запрос
-    к провайдеру выполняется только по истечении TTL из настройки
-    ``weather.refresh_interval_minutes``.
-    """
-    manager = _build_manager()
+    """Обновляет прогноз, если погода включена и кеш устарел."""
+    manager = await _build_manager()
     try:
         result = await manager.refresh_if_enabled()
     except Exception:

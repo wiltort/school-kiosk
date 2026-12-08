@@ -30,6 +30,8 @@ SECTIONS = [
             "test-integration",
             "test-coverage",
             "smoke-test",
+            "test-weather-live",
+            "test-performance",
             "lint",
             "format",
             "check",

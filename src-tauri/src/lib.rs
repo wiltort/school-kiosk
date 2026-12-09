@@ -2,7 +2,7 @@
 //!
 //! Приложение-киоск:
 //!   1. Запускает Python-бэкенд как child process.
-//!   2. Ждёт health-check на порту 8765.
+//!   2. Ждёт готовности бэкенда (health-check по TCP на его порту).
 //!   3. Открывает WebView с React SPA.
 //!   4. Активирует киоск-режим (полный экран + блокировка клавиш).
 
@@ -17,13 +17,11 @@ use std::sync::Mutex;
 
 use tauri::{Manager, WindowEvent};
 
-/// Порт, на котором слушает Python-бэкенд (совпадает с `config.server_port`).
-pub const BACKEND_PORT: u16 = 8765;
-/// Endpoint для проверки, что бэкенд готов.
-pub const HEALTH_URL: &str = "http://127.0.0.1:8765/";
-/// URL, по которому WebView загружает SPA. Теперь это тот же HTTP-сервер,
-/// который раздаёт приложение и по локальной сети (один origin).
-pub const FRONTEND_URL: &str = "http://127.0.0.1:8765/";
+/// Legacy/plain-HTTP порт: dev-бэкенд и HTTP-редиректор в release
+/// (совпадает со старым `config.server_port`).
+pub const BACKEND_HTTP_PORT: u16 = 8765;
+/// HTTPS-порт, который слушает бэкенд в release (совпадает с `config.server_port`).
+pub const BACKEND_HTTPS_PORT: u16 = 8443;
 
 /// Точка входа приложения (вызывается из `main.rs`).
 pub fn run() {
@@ -75,8 +73,12 @@ pub fn run() {
 
                 #[cfg(not(debug_assertions))]
                 {
+                    // Схема зависит от наличия сертификата: если установщик его
+                    // создал — HTTPS, иначе бэкенд работает по HTTP (киоск не
+                    // должен «кирпичиться» из-за отсутствия TLS).
+                    let frontend_url = process::frontend_url(app.handle());
                     let mut url =
-                        tauri::Url::parse(FRONTEND_URL).expect("static frontend URL must be valid");
+                        tauri::Url::parse(&frontend_url).expect("frontend URL must be valid");
                     url.set_query(Some(&format!("v={}", app.package_info().version)));
                     window.navigate(url)?;
                     window.show()?;

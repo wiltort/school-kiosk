@@ -17,6 +17,7 @@ from src.apps.settings.seed import seed_all
 from src.core.app_settings import APP_SETTINGS_FILE
 from src.core.config import runtime_paths, settings
 from src.core.database import DBDependency, get_db_dependency
+from src.core.http_redirect import start_http_redirect
 from src.core.logging_setup import setup_logging
 from src.core.migrations import _resource_dir, apply_schema
 from src.core.settings_schema import SettingsKey
@@ -155,6 +156,7 @@ def create_app() -> FastAPI:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
 
     _mount_uploads(app)
+    _mount_cert(app)
     _mount_spa(app)
 
     return app
@@ -186,6 +188,30 @@ def _mount_uploads(app: FastAPI) -> None:
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(status_code=404, detail="Not Found")
         return FileResponse(target)
+
+
+def _mount_cert(app: FastAPI) -> None:
+    """Отдаёт публичный сертификат (`/cert.pem`) для доверия на других устройствах.
+
+    Нужен, чтобы устройство в локальной сети могло скачать самоподписанный
+    сертификат киоска и добавить его в доверенные, после чего HTTPS-страница
+    откроется без предупреждения браузера. Регистрируется до SPA-fallback,
+    иначе catch-all перехватил бы путь.
+    """
+    cert_path = settings.ssl_certfile
+    if not cert_path:
+        return
+    path = Path(cert_path)
+
+    @app.get("/cert.pem", include_in_schema=False, name="cert_pem")
+    def cert_pem():
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Not Found")
+        return FileResponse(
+            path,
+            media_type="application/x-pem-file",
+            filename="school-kiosk.pem",
+        )
 
 
 def _mount_spa(app: FastAPI) -> None:
@@ -229,9 +255,17 @@ app = create_app()
 def start():
     import uvicorn
 
+    ssl_kwargs: dict = {}
+    if settings.tls_enabled:
+        ssl_kwargs["ssl_certfile"] = settings.ssl_certfile
+        ssl_kwargs["ssl_keyfile"] = settings.ssl_keyfile
+        if settings.http_redirect_port:
+            start_http_redirect(settings.http_redirect_port, settings.server_port)
+
     uvicorn.run(
         app="src.main:app",
         host=settings.server_host,
         port=settings.server_port,
         reload=settings.debug,
+        **ssl_kwargs,
     )

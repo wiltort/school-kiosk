@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
-use crate::{BACKEND_PORT, HEALTH_URL};
+use crate::{BACKEND_HTTPS_PORT, BACKEND_HTTP_PORT};
 
 /// Сколько ждать готовности бэкенда при старте.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -47,11 +47,12 @@ impl BackendProcess {
         // новый бэкенд упадёт с `address already in use`, а приложение будет
         // работать со старым кодом: свежие правки не применяются, запросов
         // нет в логах — то есть тихая рассинхронизация кода и рантайма.
-        if is_port_busy(BACKEND_PORT) {
+        let port = backend_port();
+        if is_port_busy(port) {
             return Err(io::Error::new(
                 io::ErrorKind::AddrInUse,
                 format!(
-                    "порт {BACKEND_PORT} уже занят: вероятно, остался бэкенд от прошлого \
+                    "порт {port} уже занят: вероятно, остался бэкенд от прошлого \
                      запуска. Остановите его (`make kill-backend`) и запустите приложение снова"
                 ),
             ));
@@ -104,7 +105,10 @@ impl BackendProcess {
         proc.shutdown();
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
-            format!("Python backend не ответил на {HEALTH_URL} за {STARTUP_TIMEOUT:?}"),
+            format!(
+                "Python backend не ответил на порту {} за {STARTUP_TIMEOUT:?}",
+                backend_port()
+            ),
         ))
     }
 
@@ -298,7 +302,7 @@ fn spawn_backend(app: &AppHandle) -> io::Result<Child> {
             "--host",
             "127.0.0.1",
             "--port",
-            &BACKEND_PORT.to_string(),
+            &BACKEND_HTTP_PORT.to_string(),
         ]);
         apply_runtime_env(&mut cmd, app);
         let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
@@ -353,17 +357,73 @@ fn spawn_packaged_backend(app: &AppHandle) -> io::Result<Child> {
 
     let frontend_dir = exe_dir.join("web").join("dist");
 
+    let https_dir = https_dir(app);
+    let cert = https_dir.join("cert.pem");
+    let key = https_dir.join("key.pem");
+
     let mut cmd = Command::new(backend_exe);
     cmd.env("SCHOOL_KIOSK_DATA_DIR", data_dir(app))
         // Слушаем на всех интерфейсах, чтобы киоск был доступен по LAN.
         .env("BACKEND_SERVER_HOST", "0.0.0.0")
-        .env("BACKEND_SERVER_PORT", BACKEND_PORT.to_string())
         .env("BACKEND_DEBUG", "false")
-        // Каталог собранного SPA, который бэкенд раздаёт по HTTP (см. config.py).
+        // Каталог собранного SPA, который бэкенд раздаёт (см. config.py).
         .env("SCHOOL_KIOSK_FRONTEND_DIR", &frontend_dir);
+    if cert.is_file() && key.is_file() {
+        // TLS включён: HTTPS на новом порту + plain-HTTP редиректор на старом
+        // (для обратной совместимости со старыми http:// закладками).
+        cmd.env("BACKEND_SERVER_PORT", BACKEND_HTTPS_PORT.to_string())
+            .env("BACKEND_HTTP_REDIRECT_PORT", BACKEND_HTTP_PORT.to_string())
+            .env("BACKEND_SSL_CERTFILE", &cert)
+            .env("BACKEND_SSL_KEYFILE", &key);
+        eprintln!(
+            "[backend] TLS включён: https://0.0.0.0:{BACKEND_HTTPS_PORT} \
+             (HTTP {BACKEND_HTTP_PORT} -> HTTPS)"
+        );
+    } else {
+        // Сертификата нет (установщик не сгенерировал) — работаем по HTTP,
+        // чтобы киоск не остался неработоспособным.
+        cmd.env("BACKEND_SERVER_PORT", BACKEND_HTTP_PORT.to_string());
+        eprintln!(
+            "[backend] сертификат не найден ({}), запускаю по HTTP на порту {BACKEND_HTTP_PORT}",
+            https_dir.display()
+        );
+    }
     apply_runtime_env(&mut cmd, app);
     let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     Ok(drain_child_output(child))
+}
+
+/// Порт бэкенда, который проверяем: в dev — legacy HTTP, в release — HTTPS.
+fn backend_port() -> u16 {
+    if cfg!(debug_assertions) {
+        BACKEND_HTTP_PORT
+    } else {
+        BACKEND_HTTPS_PORT
+    }
+}
+
+/// Каталог `https` внутри каталога данных приложения (сертификат/ключ).
+#[cfg(not(debug_assertions))]
+fn https_dir(app: &AppHandle) -> PathBuf {
+    data_dir(app).join("https")
+}
+
+/// Включён ли TLS: установщик сгенерировал оба файла сертификата.
+#[cfg(not(debug_assertions))]
+pub fn tls_enabled(app: &AppHandle) -> bool {
+    let dir = https_dir(app);
+    dir.join("cert.pem").is_file() && dir.join("key.pem").is_file()
+}
+
+/// URL, по которому WebView грузит SPA: HTTPS при наличии сертификата,
+/// иначе — HTTP-фолбэк (обратная совместимость).
+#[cfg(not(debug_assertions))]
+pub fn frontend_url(app: &AppHandle) -> String {
+    if tls_enabled(app) {
+        format!("https://127.0.0.1:{BACKEND_HTTPS_PORT}/")
+    } else {
+        format!("http://127.0.0.1:{BACKEND_HTTP_PORT}/")
+    }
 }
 
 /// Каталог данных приложения (БД и загрузки изображений) — используется в
@@ -412,7 +472,7 @@ fn is_port_busy(port: u16) -> bool {
 fn is_backend_ready() -> bool {
     use std::net::TcpStream;
     TcpStream::connect_timeout(
-        &format!("127.0.0.1:{BACKEND_PORT}")
+        &format!("127.0.0.1:{}", backend_port())
             .parse()
             .expect("valid socket addr"),
         Duration::from_millis(200),

@@ -32,8 +32,10 @@ export interface KioskConfig {
 
 // Префикс API. В dev-режиме относительный путь проксируется Vite на бэкенд.
 const DEV_API_PREFIX = "/api/v1";
-// Бэкенд всегда поднят локально на этом адресе (совпадает с BACKEND_PORT в src-tauri/src/lib.rs).
-const BACKEND_BASE_URL = "http://127.0.0.1:8765";
+// Legacy-фолбэк для устаревшего WebView с протоколом tauri:// (только там
+// относительные пути не работают). В штатном режиме origin один, поэтому
+// используется HTTPS (совпадает с BACKEND_HTTPS_PORT в src-tauri/src/lib.rs).
+const BACKEND_BASE_URL = "https://127.0.0.1:8443";
 // В собранном приложении нет Vite-прокси, поэтому нужен абсолютный URL бэкенда.
 const PROD_API_BASE_URL = `${BACKEND_BASE_URL}${DEV_API_PREFIX}`;
 

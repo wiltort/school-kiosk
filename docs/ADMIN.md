@@ -15,7 +15,7 @@ key-value), реестр плиток — в `app_units`. Legacy-файл `setti
 | **Браузер по локальной сети** | На главном экране нажмите шестерёнку ⚙️ в правом верхнем углу |
 | **Десктопный киоск (Tauri)** | Нажмите сочетание **Ctrl+Shift+A** (иконка в браузере не показывается) |
 
-> Открыть киоск из браузера: адрес вида `http://<IP-киоска>:8765/` (см. панель
+> Открыть киоск из браузера: адрес вида `https://<IP-киоска>:8443/` (см. панель
 > «подключиться по локальной сети» на главном экране).
 
 В обоих случаях откроется экран **«Вход в админку»**.
@@ -164,12 +164,12 @@ Legacy-файл `settings.json` больше не является источн�
 Пример сохранения настройки:
 
 ```bash
-curl -X POST http://127.0.0.1:8765/api/v1/admin/login \
+curl -X POST https://127.0.0.1:8443/api/v1/admin/login \
   -H "Content-Type: application/json" \
   -d '{"login":"admin","password":"admin"}'
 # → {"token":"..."}
 
-curl -X PUT http://127.0.0.1:8765/api/v1/admin/settings \
+curl -X PUT https://127.0.0.1:8443/api/v1/admin/settings \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"local_image_dir":null,"schedule_mode":"week","welcome_message":"Добро пожаловать!","autostart":false,"weather_enabled":true,"weather_api":"wttr.in","weather_location":"Москва","weather_refresh_interval_minutes":60,"announcements_enabled":true,"announcements_ticker_enabled":true}'

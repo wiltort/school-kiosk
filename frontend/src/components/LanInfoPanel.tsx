@@ -36,9 +36,17 @@ export default function LanInfoPanel() {
     return null;
   }
 
+  // Схему берём из фактического origin страницы: и киоск, и бэкенд отдают всё
+  // по HTTPS (release) или HTTP (dev), поэтому адрес для LAN должен совпадать.
+  const scheme =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "https"
+      : "http";
   // Основной адрес — по сетевому имени (стабилен при динамическом IP).
-  const primaryUrl = `http://${info.hostname}:${info.port}`;
-  const alternateUrls = info.addresses.map((ip) => `http://${ip}:${info.port}`);
+  const primaryUrl = `${scheme}://${info.hostname}:${info.port}`;
+  const alternateUrls = info.addresses.map(
+    (ip) => `${scheme}://${ip}:${info.port}`
+  );
 
   return (
     <aside className="lan-panel">

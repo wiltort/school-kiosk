@@ -122,13 +122,24 @@
   sk_done_write:
 
     ; ------------------------------------------------------------------------
-    ; Windows Firewall: разрешаем входящие TCP-соединения на порт бэкенда,
-    ; чтобы киоск был доступен по локальной сети. Правило добавляется только
-    ; на профиле "Частная" (Private) — "Общедоступная" остаётся закрытой.
-    ; netsh выполняется от имени установщика, поэтому прав администратора
-    ; не требуется.
+    ; HTTPS-сертификат: идемпотентно генерируем самоподписанный сертификат и
+    ; добавляем его в доверенные текущего пользователя. Выполняется и при
+    ; установке, и при автообновлении (оба используют этот же NSIS-хук).
     ; ------------------------------------------------------------------------
-    nsExec::Exec 'netsh advfirewall firewall add rule name="School Kiosk (TCP 8765)" dir=in action=allow protocol=TCP localport=8765 profile=private'
+    nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\windows\install-cert.ps1" -InstallDir "$INSTDIR"'
+    Pop $0
+    DetailPrint "HTTPS certificate (exit code): $0"
+
+    ; ------------------------------------------------------------------------
+    ; Windows Firewall: разрешаем входящие TCP-соединения на портах бэкенда
+    ; (8443 — HTTPS, 8765 — HTTP-редиректор), чтобы киоск был доступен по
+    ; локальной сети. Правило добавляется только на профиле "Частная"
+    ; (Private) — "Общедоступная" остаётся закрытой. netsh выполняется от
+    ; имени установщика, поэтому прав администратора не требуется.
+    ; ------------------------------------------------------------------------
+    nsExec::Exec 'netsh advfirewall firewall delete rule name="School Kiosk (TCP 8765)"'
+    Pop $0
+    nsExec::Exec 'netsh advfirewall firewall add rule name="School Kiosk (TCP 8443,8765)" dir=in action=allow protocol=TCP localport=8443,8765 profile=private'
     Pop $0
     DetailPrint "Firewall rule (exit code): $0"
 

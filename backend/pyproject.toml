@@ -21,6 +21,8 @@ dependencies = [
     "bcrypt (>=5.0.0,<6.0.0)",
     "python-weather (>=2.2.8,<3.0.0)",
     "xsmeteo (>=0.1.1,<0.2.0)",
+    # Генерация самоподписанного HTTPS-сертификата (см. src/core/certgen.py).
+    "cryptography (>=44.0.0,<48.0.0)",
 ]
 
 [tool.poetry]

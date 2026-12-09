@@ -119,6 +119,23 @@ class Settings(BaseSettings):
 
     cron_enabled: bool = True
 
+    # --- HTTPS (TLS) -------------------------------------------------------
+    # Пути к PEM-сертификату и приватному ключу. В продакшене их задаёт
+    # Rust-оболочка (env BACKEND_SSL_CERTFILE / BACKEND_SSL_KEYFILE). Если не
+    # заданы — сервер работает по HTTP (dev-режим).
+    ssl_certfile: str | None = None
+    ssl_keyfile: str | None = None
+    # Порт plain-HTTP слушателя, который 301-редиректит на HTTPS. Нужен для
+    # обратной совместимости со старыми http:// закладками. None — не запускать.
+    http_redirect_port: int | None = None
+
+    @property
+    def tls_enabled(self) -> bool:
+        """Включён ли TLS: заданы оба пути и оба файла реально существуют."""
+        if not self.ssl_certfile or not self.ssl_keyfile:
+            return False
+        return Path(self.ssl_certfile).is_file() and Path(self.ssl_keyfile).is_file()
+
     @property
     def data_dir(self) -> Path:
         """Каталог данных."""

@@ -1,18 +1,4 @@
-"""Точка входа standalone-сборки Python-бэкенда (PyInstaller).
-
-В dev-режиме бэкенд запускается через `poetry run uvicorn src.main:app`.
-При упаковке в один `.exe` импорт по строке `"src.main:app"` ненадёжен,
-поэтому здесь используется явный импорт объекта `app` и вызов uvicorn
-программно — это гарантирует корректную работу внутри PyInstaller.
-
-Параметры (порт/хост/каталог данных/сертификат) приходят через переменные
-окружения, которые задаёт Rust-оболочка Tauri (`BACKEND_*`,
-`SCHOOL_KIOSK_DATA_DIR`).
-
-Дополнительно поддерживается служебный режим `--generate-cert DIR`, который
-использует установщик (см. `src-tauri/windows/install-cert.ps1`) для создания
-самоподписанного HTTPS-сертификата на машине пользователя.
-"""
+"""Точка входа standalone-сборки Python-бэкенда (PyInstaller)."""
 
 import sys
 
@@ -20,8 +6,6 @@ import sys
 def main() -> None:
     argv = sys.argv[1:]
 
-    # Служебный режим генерации сертификата: не поднимаем приложение и не
-    # импортируем тяжёлые модули (src.main, БД).
     if argv and argv[0] == "--generate-cert":
         from src.core.certgen import main as cert_main
 

@@ -32,9 +32,7 @@ export interface KioskConfig {
 
 // Префикс API. В dev-режиме относительный путь проксируется Vite на бэкенд.
 const DEV_API_PREFIX = "/api/v1";
-// Legacy-фолбэк для устаревшего WebView с протоколом tauri:// (только там
-// относительные пути не работают). В штатном режиме origin один, поэтому
-// используется HTTPS (совпадает с BACKEND_HTTPS_PORT в src-tauri/src/lib.rs).
+// Legacy-фолбэк для устаревшего WebView с протоколом tauri://
 const BACKEND_BASE_URL = "https://127.0.0.1:8443";
 // В собранном приложении нет Vite-прокси, поэтому нужен абсолютный URL бэкенда.
 const PROD_API_BASE_URL = `${BACKEND_BASE_URL}${DEV_API_PREFIX}`;
@@ -62,34 +60,18 @@ const DEFAULT_CONFIG: KioskConfig = {
 
 const config: KioskConfig = { ...DEFAULT_CONFIG };
 
-/**
- * Истинно, если приложение запущено внутри Tauri (десктопный киоск).
- *
- * Tauri v2 всегда инжектит `window.__TAURI_INTERNALS__`, независимо от того,
- * из какого origin грузится SPA (WebView киоска и браузеры по LAN используют
- * один HTTP-сервер). Поэтому это — надёжный признак десктопа, в отличие от
- * проверки origin на префикс `tauri:`.
- */
+// Истинно, если приложение запущено внутри Tauri (десктопный киоск).
 export function isDesktopApp(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-/**
- * Истинно, если фронтенд раздаётся протоколом Tauri (`tauri://`).
- * Это устаревший режим: после перехода на единый HTTP-origin и WebView киоска,
- * и браузеры по LAN грузят SPA с того же сервера, что и API.
- */
+// Истинно, если фронтенд раздаётся протоколом Tauri (`tauri://`).
 function isTauriProtocol(): boolean {
   const origin = window.location.origin;
   return origin.startsWith("tauri:") || origin.includes("tauri.localhost");
 }
 
 export function getKioskConfig(): KioskConfig {
-  // В штатном режиме страница и API отдаются одним HTTP-сервером (бэкенд),
-  // поэтому используем относительные пути — они работают и для WebView киоска,
-  // и для браузера по LAN (одинаковый origin, CORS не нужен).
-  // Фолбэк на абсолютный URL — только для легаси WebView с протокола tauri://,
-  // где относительный путь ушёл бы в SPA-fallback Tauri, а не на бэкенд.
   const apiBaseUrl = isTauriProtocol() ? PROD_API_BASE_URL : DEV_API_PREFIX;
   return { ...config, apiBaseUrl };
 }

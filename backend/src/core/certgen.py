@@ -1,15 +1,4 @@
-"""Генерация самоподписанного HTTPS-сертификата для киоска.
-
-Сертификат создаётся **на машине пользователя** (в установщике, см.
-``src-tauri/windows/install-cert.ps1``), потому что его список SAN должен
-содержать реальное имя компьютера и текущие LAN-адреса — их нельзя зашить при
-сборке.
-
-Модуль намеренно без внешних бинарников (не требует ``openssl``): используется
-библиотека ``cryptography``, которая уже попадает в PyInstaller-сборку
-бэкенда. Публичный ключ/сертификат нужен uvicorn (``ssl_certfile`` /
-``ssl_keyfile``), поэтому оба файла пишутся в формате PEM.
-"""
+"""Генерация самоподписанного HTTPS-сертификата для киоска."""
 
 from __future__ import annotations
 
@@ -27,8 +16,6 @@ from cryptography.x509.oid import NameOID
 CERT_FILENAME = "cert.pem"
 KEY_FILENAME = "key.pem"
 
-# 10 лет — сертификат самоподписанный и переиспользуется между обновлениями,
-# чтобы не приходилось заново добавлять его в доверенные.
 VALID_DAYS = 3650
 
 COMMON_NAME = "School Kiosk"
@@ -45,18 +32,14 @@ def _detect_dns_names() -> list[str]:
 
 
 def _detect_ip_addresses() -> list[str]:
-    """IP-адреса для SAN: loopback + все адреса, резолвящиеся для имени ПК.
-
-    Адреса берутся на момент генерации; при динамическом IP они могут устареть,
-    поэтому клиенты должны подключаться по имени (оно в SAN всегда).
-    """
+    """IP-адреса для SAN: loopback + все адреса, резолвящиеся для имени ПК."""
     ips = {"127.0.0.1", "::1"}
     try:
         _, _, addrs = socket.gethostbyname_ex(socket.gethostname())
         ips.update(addrs)
     except OSError:
         pass
-    # Адрес основного интерфейса (UDP-«connect» не отправляет пакетов).
+
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.connect(("8.8.8.8", 80))
@@ -110,11 +93,7 @@ def generate_cert(cert_path: Path, key_path: Path) -> None:
 
 
 def ensure_cert(cert_path: Path, key_path: Path, *, force: bool = False) -> bool:
-    """Гарантирует наличие сертификата. Возвращает ``True``, если он создан.
-
-    Идемпотентность важна: установщик вызывается и при обновлении, поэтому уже
-    существующий сертификат переиспользуется и доверие к нему не сбрасывается.
-    """
+    """Гарантирует наличие сертификата. Возвращает ``True``, если он создан."""
     if not force and cert_path.is_file() and key_path.is_file():
         return False
     generate_cert(cert_path, key_path)

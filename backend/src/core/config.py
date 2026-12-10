@@ -119,14 +119,9 @@ class Settings(BaseSettings):
 
     cron_enabled: bool = True
 
-    # --- HTTPS (TLS) -------------------------------------------------------
-    # Пути к PEM-сертификату и приватному ключу. В продакшене их задаёт
-    # Rust-оболочка (env BACKEND_SSL_CERTFILE / BACKEND_SSL_KEYFILE). Если не
-    # заданы — сервер работает по HTTP (dev-режим).
     ssl_certfile: str | None = None
     ssl_keyfile: str | None = None
-    # Порт plain-HTTP слушателя, который 301-редиректит на HTTPS. Нужен для
-    # обратной совместимости со старыми http:// закладками. None — не запускать.
+
     http_redirect_port: int | None = None
 
     @property

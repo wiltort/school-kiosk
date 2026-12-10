@@ -1,12 +1,4 @@
-"""Plain-HTTP слушатель, который 301-редиректит на HTTPS.
-
-Нужен для обратной совместимости: старые закладки и клиенты, которые ходят на
-``http://<host>:8765``, должны попадать на новый HTTPS-адрес
-``https://<host>:8443``, а не получать ошибку соединения.
-
-Запускается только в продакшене (когда задан ``http_redirect_port``); в dev
-HTTPS не включён, поэтому редиректор не поднимается.
-"""
+"""Plain-HTTP слушатель, который 301-редиректит на HTTPS."""
 
 from __future__ import annotations
 
@@ -24,7 +16,6 @@ class _RedirectHandler(BaseHTTPRequestHandler):
 
     def _https_target(self) -> str:
         host = self.headers.get("Host", "")
-        # Отбрасываем порт из заголовка Host; IPv6-адрес приходит в [скобках].
         if host.startswith("["):
             hostname = host.split("]", 1)[0] + "]"
         else:
@@ -62,12 +53,7 @@ class RedirectServer(ThreadingHTTPServer):
 
 
 def start_http_redirect(http_port: int, https_port: int) -> RedirectServer | None:
-    """Запускает редиректор в фоновом демон-потоке.
-
-    Возвращает сервер или ``None``, если порт занят (например, остался
-    старый процесс) — в этом случае бэкенд продолжает работать, просто без
-    редиректа.
-    """
+    """Запускает редиректор в фоновом демон-потоке."""
     try:
         server = RedirectServer(("0.0.0.0", http_port), https_port)  # noqa: S104
     except OSError as exc:

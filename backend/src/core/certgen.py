@@ -5,13 +5,18 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import ipaddress
+import logging
+import os
 import socket
+import subprocess
 from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+logger = logging.getLogger(__name__)
 
 CERT_FILENAME = "cert.pem"
 KEY_FILENAME = "key.pem"
@@ -49,6 +54,35 @@ def _detect_ip_addresses() -> list[str]:
     return sorted(ips)
 
 
+def _restrict_key_permissions_windows(key_path: Path) -> None:
+    """Снимает наследование ACL и оставляет доступ к ключу только текущему пользователю."""
+    username = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+    subprocess.run(  # noqa: S603 — команда формируется из доверенных значений
+        ["icacls", str(key_path), "/inheritance:r", "/grant:r", f"{username}:F"],  # noqa: S607
+        check=True,
+        capture_output=True,
+    )
+
+
+def _restrict_key_permissions(key_path: Path) -> None:
+    """Best-effort ограничение прав доступа к приватному ключу.
+
+    На POSIX выставляем режим ``0o600``, на Windows снимаем наследование ACL
+    и выдаём полный доступ только текущему пользователю. Ключ хранится без
+    шифрования, поэтому ограничение доступа снижает blast radius. Ошибки не
+    фатальны: ключ уже записан — лишь логируем предупреждение.
+    """
+    try:
+        if os.name == "nt":
+            _restrict_key_permissions_windows(key_path)
+        else:
+            os.chmod(key_path, 0o600)
+    except Exception as exc:  # noqa: BLE001 — не валим генерацию из-за прав
+        logger.warning(
+            "Не удалось ограничить права доступа к ключу %s: %s", key_path, exc
+        )
+
+
 def generate_cert(cert_path: Path, key_path: Path) -> None:
     """Создаёт самоподписанный сертификат и ключ (PEM) по указанным путям."""
     dns_names = _detect_dns_names()
@@ -75,13 +109,35 @@ def generate_cert(cert_path: Path, key_path: Path) -> None:
         .not_valid_after(now + dt.timedelta(days=VALID_DAYS))
         .add_extension(x509.SubjectAlternativeName(san_entries), critical=False)
         .add_extension(
-            x509.BasicConstraints(ca=True, path_length=None),
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+            critical=False,
+        )
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=True,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        # ca=False: самоподписанный leaf-сертификат нельзя использовать как CA
+        # для выпуска других сертификатов (ключ хранится без шифрования).
+        .add_extension(
+            x509.BasicConstraints(ca=False, path_length=None),
             critical=True,
         )
         .sign(key, hashes.SHA256())
     )
 
     cert_path.parent.mkdir(parents=True, exist_ok=True)
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+
     key_path.write_bytes(
         key.private_bytes(
             encoding=serialization.Encoding.PEM,
@@ -89,6 +145,7 @@ def generate_cert(cert_path: Path, key_path: Path) -> None:
             encryption_algorithm=serialization.NoEncryption(),
         )
     )
+    _restrict_key_permissions(key_path)
     cert_path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
 
 

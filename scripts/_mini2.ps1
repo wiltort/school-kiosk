@@ -1,6 +1,0 @@
-param([string]$InPath)
-Write-Host ("PSVersion: " + $PSVersionTable.PSVersion.ToString())
-Write-Host ("Edition: " + $PSVersionTable.PSEdition)
-Write-Host ("GetContent Type: " + (Get-Command Get-Content).CommandType)
-Write-Host ("HasRaw: " + (Get-Command Get-Content).Parameters.ContainsKey('Raw'))
-Write-Host ("Module: " + (Get-Command Get-Content).ModuleName)

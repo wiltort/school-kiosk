@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         target / KEY_FILENAME,
         force=args.force,
     )
-    print(f"[certgen] {'создан' if created else 'уже существует'}: {target}")
+    print(f"[certgen] {'has created' if created else 'is already exists'}: {target}")
     return 0
 
 

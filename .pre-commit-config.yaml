@@ -20,6 +20,7 @@ repos:
         exclude: '\.icns$|^media/'
       - id: check-merge-conflict
       - id: detect-private-key
+        exclude: ^backend/tests/unit/test_main\.py$
       - id: mixed-line-ending
         args: [--fix=auto]
 

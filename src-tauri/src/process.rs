@@ -4,14 +4,14 @@
 //! при закрытии Tauri бэкенд тоже должен остановиться.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
-use crate::{BACKEND_PORT, HEALTH_URL};
+use crate::{BACKEND_HTTPS_PORT, BACKEND_HTTP_PORT};
 
 /// Сколько ждать готовности бэкенда при старте.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -47,11 +47,12 @@ impl BackendProcess {
         // новый бэкенд упадёт с `address already in use`, а приложение будет
         // работать со старым кодом: свежие правки не применяются, запросов
         // нет в логах — то есть тихая рассинхронизация кода и рантайма.
-        if is_port_busy(BACKEND_PORT) {
+        let port = backend_port(app);
+        if is_port_busy(port) {
             return Err(io::Error::new(
                 io::ErrorKind::AddrInUse,
                 format!(
-                    "порт {BACKEND_PORT} уже занят: вероятно, остался бэкенд от прошлого \
+                    "порт {port} уже занят: вероятно, остался бэкенд от прошлого \
                      запуска. Остановите его (`make kill-backend`) и запустите приложение снова"
                 ),
             ));
@@ -94,7 +95,7 @@ impl BackendProcess {
 
         let deadline = Instant::now() + STARTUP_TIMEOUT;
         while Instant::now() < deadline {
-            if is_backend_ready() {
+            if is_backend_ready(port) {
                 return Ok(proc);
             }
             thread::sleep(POLL_INTERVAL);
@@ -104,7 +105,7 @@ impl BackendProcess {
         proc.shutdown();
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
-            format!("Python backend не ответил на {HEALTH_URL} за {STARTUP_TIMEOUT:?}"),
+            format!("Python backend не ответил на порту {port} за {STARTUP_TIMEOUT:?}"),
         ))
     }
 
@@ -298,7 +299,7 @@ fn spawn_backend(app: &AppHandle) -> io::Result<Child> {
             "--host",
             "127.0.0.1",
             "--port",
-            &BACKEND_PORT.to_string(),
+            &BACKEND_HTTP_PORT.to_string(),
         ]);
         apply_runtime_env(&mut cmd, app);
         let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
@@ -353,17 +354,113 @@ fn spawn_packaged_backend(app: &AppHandle) -> io::Result<Child> {
 
     let frontend_dir = exe_dir.join("web").join("dist");
 
+    let https_dir = https_dir(app);
+    let cert = https_dir.join("cert.pem");
+    let key = https_dir.join("key.pem");
+
     let mut cmd = Command::new(backend_exe);
     cmd.env("SCHOOL_KIOSK_DATA_DIR", data_dir(app))
         // Слушаем на всех интерфейсах, чтобы киоск был доступен по LAN.
         .env("BACKEND_SERVER_HOST", "0.0.0.0")
-        .env("BACKEND_SERVER_PORT", BACKEND_PORT.to_string())
         .env("BACKEND_DEBUG", "false")
-        // Каталог собранного SPA, который бэкенд раздаёт по HTTP (см. config.py).
+        // Каталог собранного SPA, который бэкенд раздаёт (см. config.py).
         .env("SCHOOL_KIOSK_FRONTEND_DIR", &frontend_dir);
+    if cert.is_file() && key.is_file() {
+        // TLS включён: HTTPS на новом порту + plain-HTTP редиректор на старом
+        // (для обратной совместимости со старыми http:// закладками).
+        cmd.env("BACKEND_SERVER_PORT", BACKEND_HTTPS_PORT.to_string())
+            .env("BACKEND_HTTP_REDIRECT_PORT", BACKEND_HTTP_PORT.to_string())
+            .env("BACKEND_SSL_CERTFILE", &cert)
+            .env("BACKEND_SSL_KEYFILE", &key);
+        eprintln!(
+            "[backend] TLS включён: https://0.0.0.0:{BACKEND_HTTPS_PORT} \
+             (HTTP {BACKEND_HTTP_PORT} -> HTTPS)"
+        );
+    } else {
+        // Сертификата нет (установщик не сгенерировал) — работаем по HTTP,
+        // чтобы киоск не остался неработоспособным.
+        cmd.env("BACKEND_SERVER_PORT", BACKEND_HTTP_PORT.to_string());
+        eprintln!(
+            "[backend] сертификат не найден ({}), запускаю по HTTP на порту {BACKEND_HTTP_PORT}",
+            https_dir.display()
+        );
+    }
     apply_runtime_env(&mut cmd, app);
     let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     Ok(drain_child_output(child))
+}
+
+/// Фактический порт бэкенда для текущего запуска.
+///
+/// Определяется реальным наличием TLS (валидные `cert.pem`/`key.pem`), а не
+/// только профилем сборки: в release без сертификата бэкенд поднимается по
+/// HTTP на `BACKEND_HTTP_PORT` (см. `spawn_packaged_backend`), поэтому и
+/// health-check должен стучаться на тот же порт. В dev TLS не используется.
+fn backend_port(app: &AppHandle) -> u16 {
+    backend_port_for_tls(tls_effective(app))
+}
+
+/// Включён ли TLS фактически для текущего запуска.
+///
+/// В release — по наличию файлов сертификата (см. `tls_enabled`). В dev
+/// бэкенд всегда запускается по HTTP (см. `spawn_backend`), поэтому TLS
+/// считается выключенным независимо от наличия файлов.
+#[cfg(not(debug_assertions))]
+fn tls_effective(app: &AppHandle) -> bool {
+    tls_enabled(app)
+}
+
+/// dev-вариант `tls_effective`: TLS всегда выключен.
+#[cfg(debug_assertions)]
+fn tls_effective(_app: &AppHandle) -> bool {
+    false
+}
+
+/// Порт бэкенда по факту наличия TLS: HTTPS при сертификате, иначе HTTP.
+///
+/// Чистая функция без доступа к ФС и серверу — используется и в рантайме,
+/// и в тестах (детерминированно).
+pub fn backend_port_for_tls(tls_enabled: bool) -> u16 {
+    if tls_enabled {
+        BACKEND_HTTPS_PORT
+    } else {
+        BACKEND_HTTP_PORT
+    }
+}
+
+/// URL бэкенда (SPA) по факту наличия TLS: `https` при сертификате, иначе
+/// `http`. Чистая функция — используется в рантайме и в тестах.
+pub fn backend_url_for_tls(tls_enabled: bool) -> String {
+    let scheme = if tls_enabled { "https" } else { "http" };
+    let port = backend_port_for_tls(tls_enabled);
+    format!("{scheme}://127.0.0.1:{port}/")
+}
+
+/// Каталог `https` внутри каталога данных приложения (сертификат/ключ).
+#[cfg(not(debug_assertions))]
+fn https_dir(app: &AppHandle) -> PathBuf {
+    data_dir(app).join("https")
+}
+
+/// Включён ли TLS: установщик сгенерировал оба файла сертификата.
+#[cfg(not(debug_assertions))]
+pub fn tls_enabled(app: &AppHandle) -> bool {
+    tls_enabled_in(&https_dir(app))
+}
+
+/// Включён ли TLS по наличию `cert.pem`/`key.pem` в каталоге `https`.
+///
+/// Чистая проверка ФС без привязки к Tauri — переиспользуется в `tls_enabled`
+/// и тестируется на временном каталоге.
+pub fn tls_enabled_in(https_dir: &Path) -> bool {
+    https_dir.join("cert.pem").is_file() && https_dir.join("key.pem").is_file()
+}
+
+/// URL, по которому WebView грузит SPA: HTTPS при наличии сертификата,
+/// иначе — HTTP-фолбэк (обратная совместимость).
+#[cfg(not(debug_assertions))]
+pub fn frontend_url(app: &AppHandle) -> String {
+    backend_url_for_tls(tls_enabled(app))
 }
 
 /// Каталог данных приложения (БД и загрузки изображений) — используется в
@@ -408,11 +505,12 @@ fn is_port_busy(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_err()
 }
 
-/// Пинг бэкенда через TCP connect (быстрый health-check без HTTP-парсинга).
-fn is_backend_ready() -> bool {
+/// Пинг бэкенда через TCP connect на фактическом порту `port`
+/// (быстрый health-check без HTTP-парсинга).
+fn is_backend_ready(port: u16) -> bool {
     use std::net::TcpStream;
     TcpStream::connect_timeout(
-        &format!("127.0.0.1:{BACKEND_PORT}")
+        &format!("127.0.0.1:{port}")
             .parse()
             .expect("valid socket addr"),
         Duration::from_millis(200),

@@ -31,6 +31,7 @@ build-backend: kill-backend ## Собрать Python-бэкенд в standalone 
 		--collect-submodules uvicorn \
 		--hidden-import aiosqlite \
 		--hidden-import src.core.security \
+		--hidden-import src.core.certgen \
 		--hidden-import bcrypt \
 		--add-data "alembic;alembic" \
 		--add-data "alembic.ini;." \
@@ -65,6 +66,10 @@ install-backend: ## Установить все зависимости (вклю
 .PHONY: run-backend
 run-backend: ## Запустить сервер backend (uvicorn с hot-reload)
 	$(POETRY) app
+
+.PHONY: https-cert
+https-cert: ## Сгенерировать самоподписанный HTTPS-сертификат для dev (backend/data/https)
+	$(POETRY) python -m src.core.certgen --generate-cert data/https --force
 
 .PHONY: lint-frontend
 lint-frontend: ## Линт + проверка типов + форматирования frontend

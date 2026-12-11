@@ -50,7 +50,8 @@
       "binaries/python-backend"
     ],
     "resources": [
-      "web/dist"
+      "web/dist",
+      "windows/install-cert.ps1"
     ],
     "createUpdaterArtifacts": false,
     "windows": {

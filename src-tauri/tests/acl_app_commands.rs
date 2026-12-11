@@ -1,5 +1,5 @@
 //! Регрессионный тест: кастомные IPC-команды приложения разрешены из
-//! remote-origin (`http://127.0.0.1:8765`), который использует WebView в
+//! remote-origin (`https://127.0.0.1:8443`), который использует WebView в
 //! release-сборке.
 //!
 //! Без разрешений из `src-tauri/permissions/` команды (`is_admin_active`,
@@ -8,7 +8,7 @@
 //! `(plugin_command.is_some() || has_app_acl_manifest || !is_local)
 //!  && invoke.acl.is_none()` → reject. В dev WebView грузится с
 //! `http://localhost:5173` (local origin), поэтому несоответствие незаметно,
-//! а в release страницу раздаёт Python-бэкенд (`http://127.0.0.1:8765`) — и
+//! а в release страницу раздаёт Python-бэкенд (`https://127.0.0.1:8443`) — и
 //! админка по Ctrl+Shift+A не открывается.
 
 use std::collections::BTreeMap;
@@ -32,8 +32,8 @@ const APP_COMMANDS: [&str; 7] = [
     "get_update_status",
 ];
 
-/// Origin WebView в release: SPA раздаёт Python-бэкенд на этом адресе.
-const REMOTE_ORIGIN: &str = "http://127.0.0.1:8765/";
+/// Origin WebView в release: SPA раздаёт Python-бэкенд (HTTPS) на этом адресе.
+const REMOTE_ORIGIN: &str = "https://127.0.0.1:8443/";
 
 /// Окно, к которому привязана capability `default`.
 const WINDOW: &str = "main";

@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 import tomllib
@@ -7,6 +8,8 @@ from pydantic_settings import BaseSettings
 
 from src.core.app_settings import AppSettingsStore
 from src.enums.schedule_modes import ScheduleMode
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -118,6 +121,40 @@ class Settings(BaseSettings):
     max_image_size: int = 10 * 1024 * 1024
 
     cron_enabled: bool = True
+
+    ssl_certfile: str | None = None
+    ssl_keyfile: str | None = None
+
+    http_redirect_port: int | None = None
+
+    @property
+    def tls_enabled(self) -> bool:
+        """Включён ли TLS: заданы оба пути и оба файла реально существуют.
+
+        Логика принятия решения не изменилась, но при отключении TLS теперь
+        пишется WARNING с конкретной причиной (какой файл отсутствует или
+        задан только один из путей) — для наблюдаемости.
+        """
+        if not self.ssl_certfile and not self.ssl_keyfile:
+            return False
+        if not self.ssl_certfile or not self.ssl_keyfile:
+            logger.warning(
+                "TLS отключён: задан только один из путей "
+                "(ssl_certfile=%r, ssl_keyfile=%r) — нужны оба",
+                self.ssl_certfile,
+                self.ssl_keyfile,
+            )
+            return False
+
+        cert_path = Path(self.ssl_certfile)
+        key_path = Path(self.ssl_keyfile)
+        if not cert_path.is_file():
+            logger.warning("TLS отключён: файл сертификата недоступен: %s", cert_path)
+            return False
+        if not key_path.is_file():
+            logger.warning("TLS отключён: файл ключа недоступен: %s", key_path)
+            return False
+        return True
 
     @property
     def data_dir(self) -> Path:

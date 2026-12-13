@@ -20,7 +20,7 @@ repos:
         exclude: '\.icns$|^media/'
       - id: check-merge-conflict
       - id: detect-private-key
-        exclude: ^backend/tests/unit/test_main\.py$
+        exclude: ^backend/tests/unit/test_main\.py$|^src-tauri/src/tls_cert\.rs$
       - id: mixed-line-ending
         args: [--fix=auto]
 

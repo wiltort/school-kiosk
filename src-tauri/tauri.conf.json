@@ -19,7 +19,7 @@
     },
     "devUrl": "http://localhost:5173",
     "beforeBuildCommand": {
-      "script": "npm run build && node ../scripts/copy-web.mjs",
+      "script": "npm run build && cargo build --manifest-path ../src-tauri/helper/Cargo.toml --release && copy /Y ..\\src-tauri\\helper\\target\\release\\school-kiosk-helper.exe ..\\src-tauri\\resources\\helper\\school-kiosk-helper.exe && node ../scripts/copy-web.mjs",
       "cwd": "../frontend",
       "wait": true
     },
@@ -51,7 +51,8 @@
     ],
     "resources": [
       "web/dist",
-      "windows/install-cert.ps1"
+      "windows/install-cert.ps1",
+      "resources/helper/school-kiosk-helper.exe"
     ],
     "createUpdaterArtifacts": false,
     "windows": {

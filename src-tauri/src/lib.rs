@@ -8,9 +8,12 @@
 
 pub mod admin;
 #[cfg(target_os = "windows")]
+pub mod elevation;
+#[cfg(target_os = "windows")]
 pub mod kiosk;
 pub mod process;
 pub mod settings;
+pub mod tls_cert;
 pub mod updater;
 
 use std::sync::Mutex;
@@ -42,6 +45,26 @@ pub fn run() {
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
                 updater::spawn_auto_update(app.handle().clone());
             }
+
+            // 0.5. Обеспечиваем наличие HTTPS-сертификатов.
+            //
+            // При обычной установке сертификаты генерируются NSIS-хуком
+            // (`hooks.nsh` → `install-cert.ps1`). При автообновлении через
+            // `tauri_plugin_updater` NSIS-хук не выполняется — updater
+            // устанавливает новый бинарник напрямую. Поэтому сертификаты
+            // должны генерироваться при каждом запуске приложения.
+            #[cfg(not(debug_assertions))]
+            tls_cert::ensure_certs(app.handle());
+
+            // 0.6. Применяем firewall-правила через elevated helper.
+            //
+            // При первоначальной установке правила добавляются NSIS-хуком
+            // (`hooks.nsh`). При автообновлении через `tauri_plugin_updater`
+            // NSIS-хук не выполняется — updater ставит новый бинарник напрямую.
+            // Поэтому при каждом запуске проверяем наличие правила и, если
+            // его нет, запускаем elevated helper для создания (появится UAC).
+            #[cfg(not(debug_assertions))]
+            elevation::ensure_firewall(app.handle());
 
             // 1. Запускаем Python-бэкенд как child process и передаём владение
             // в состояние приложения. Раньше результат отбрасывался

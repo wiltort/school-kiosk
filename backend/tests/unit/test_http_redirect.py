@@ -93,6 +93,11 @@ def test_is_local_host_external():
     assert _is_local_host("8.8.8.8") is False
 
 
+def test_is_local_host_rejects_invalid_host():
+    """Хост с @ - не локальный."""
+    assert _is_local_host("evil.com@192.168.1.100") is False
+
+
 # =============================================================================
 # _rewrite_to_https
 # =============================================================================
@@ -182,6 +187,7 @@ def test_redirect_external_host_returns_400(redirect_server):
     assert location == ""
 
 
+@pytest.mark.slow
 def test_redirect_external_host_with_path(redirect_server):
     """Внешний хост с путём → 400."""
     status, location = _request(
@@ -192,6 +198,7 @@ def test_redirect_external_host_with_path(redirect_server):
     assert location == ""
 
 
+@pytest.mark.slow
 def test_redirect_head(redirect_server):
     """HEAD-запросы тоже получают редирект."""
     status, location = _request(redirect_server, "127.0.0.1", "/head", method="HEAD")
@@ -200,6 +207,7 @@ def test_redirect_head(redirect_server):
     assert location == "https://127.0.0.1:8443/head"
 
 
+@pytest.mark.slow
 def test_redirect_lan_ip(redirect_server):
     """LAN-IP → редирект на тот же LAN-IP с HTTPS-портом."""
     status, location = _request(redirect_server, "192.168.1.100:8765", "/admin")
@@ -208,6 +216,7 @@ def test_redirect_lan_ip(redirect_server):
     assert location == "https://192.168.1.100:8443/admin"
 
 
+@pytest.mark.slow
 def test_redirect_lan_ip_preserves_query(redirect_server):
     """LAN-IP с query-строкой — путь сохраняется."""
     status, location = _request(
@@ -222,6 +231,7 @@ def test_redirect_lan_ip_preserves_query(redirect_server):
     )
 
 
+@pytest.mark.slow
 def test_redirect_172_lan_range(redirect_server):
     """172.16.0.0/12 — LAN, редирект работает."""
     status, location = _request(redirect_server, "172.16.0.1:8765", "/")
@@ -230,6 +240,7 @@ def test_redirect_172_lan_range(redirect_server):
     assert location == "https://172.16.0.1:8443/"
 
 
+@pytest.mark.slow
 def test_redirect_10_lan_range(redirect_server):
     """10.0.0.0/8 — LAN, редирект работает."""
     status, location = _request(redirect_server, "10.255.255.255:8765", "/")
@@ -243,6 +254,7 @@ def test_redirect_10_lan_range(redirect_server):
 # =============================================================================
 
 
+@pytest.mark.slow
 def test_is_local_host_mdns_local():
     """mDNS .local — всегда локальный."""
     assert _is_local_host("kiosk.local") is True
@@ -250,6 +262,7 @@ def test_is_local_host_mdns_local():
     assert _is_local_host("desktop-pc.local") is True
 
 
+@pytest.mark.slow
 def test_is_local_host_resolved_to_lan_ip(monkeypatch):
     """Hostname, разрешённый в LAN-IP — локальный."""
 
@@ -260,6 +273,7 @@ def test_is_local_host_resolved_to_lan_ip(monkeypatch):
     assert _is_local_host("kiosk.localnet") is True
 
 
+@pytest.mark.slow
 def test_is_local_host_resolved_to_loopback(monkeypatch):
     """Hostname, разрешённый в loopback — локальный."""
 
@@ -270,19 +284,20 @@ def test_is_local_host_resolved_to_loopback(monkeypatch):
     assert _is_local_host("myhost") is True
 
 
+@pytest.mark.slow
 def test_is_local_host_unresolvable_hostname():
     """Hostname, который не удалось разрешить — внешний (не локальный)."""
-    # По умолчанию socket.getaddrinfo для несуществующих имён
-    # возвращает gaierror, поэтому _resolve_host вернёт None.
     assert _is_local_host("some-random-hostname") is False
 
 
+@pytest.mark.slow
 def test_rewrite_mdns_keeps_hostname():
     """mDNS-хост — редирект на тот же hostname."""
     result = _rewrite_to_https("kiosk.local:8765", 8443, "/admin")
     assert result == "https://kiosk.local:8443/admin"
 
 
+@pytest.mark.slow
 def test_rewrite_mdns_preserves_path_and_query():
     """mDNS — путь и query сохраняются."""
     result = _rewrite_to_https(
@@ -293,6 +308,7 @@ def test_rewrite_mdns_preserves_path_and_query():
     assert result == "https://kiosk.local:8443/api/v1/schedule?day=monday"
 
 
+@pytest.mark.slow
 def test_rewrite_hostname_resolved_to_lan(monkeypatch):
     """Hostname, разрешённый в LAN-IP — редирект на hostname."""
 

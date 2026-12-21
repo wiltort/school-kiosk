@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import logging
+import re
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 logger = logging.getLogger(__name__)
+
+
+_HOST_RE = re.compile(r"^[a-zA-Z0-9.\-:\[\]]+$")
 
 
 def _is_ipv4_addr(host: str) -> bool:
@@ -84,7 +88,7 @@ def _is_local_host(host: str) -> bool:
     return False
 
 
-def _rewrite_to_https(host_header: str, https_port: int, path: str) -> str:
+def _rewrite_to_https(host_header: str, https_port: int, path: str) -> str | None:
     """Переводит URL из HTTP в HTTPS, заменяя хост и порт.
 
     Берёт ``Host`` из заголовка запроса, валидирует что это локальный хост,
@@ -114,6 +118,9 @@ def _rewrite_to_https(host_header: str, https_port: int, path: str) -> str:
             host, _, _ = host_header.partition(":")
         else:
             host = host_header
+
+    if not _HOST_RE.match(host):
+        return None
 
     if not _is_local_host(host):
         return None

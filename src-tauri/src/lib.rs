@@ -1,10 +1,4 @@
 //! School Kiosk — Tauri desktop shell (логика).
-//!
-//! Приложение-киоск:
-//!   1. Запускает Python-бэкенд как child process.
-//!   2. Ждёт готовности бэкенда (health-check по TCP на его порту).
-//!   3. Открывает WebView с React SPA.
-//!   4. Активирует киоск-режим (полный экран + блокировка клавиш).
 
 pub mod admin;
 #[cfg(target_os = "windows")]
@@ -20,21 +14,12 @@ use std::sync::Mutex;
 
 use tauri::{Manager, WindowEvent};
 
-/// Legacy/plain-HTTP порт: dev-бэкенд и HTTP-редиректор в release
-/// (совпадает со старым `config.server_port`).
 pub const BACKEND_HTTP_PORT: u16 = 8765;
-/// HTTPS-порт, который слушает бэкенд в release (совпадает с `config.server_port`).
 pub const BACKEND_HTTPS_PORT: u16 = 8443;
 
-/// Точка входа приложения (вызывается из `main.rs`).
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
-            // 0. Автообновление из своей ветки (только в релизной сборке под
-            // конкретный канал). В dev и локальных сборках не запускается:
-            // это и не мешает разработке, и не требует настроенного pubkey.
-            // Состояние статуса регистрируем всегда, чтобы команда
-            // get_update_status работала и в браузерной/локальной версии.
             app.manage(updater::UpdaterState(std::sync::Mutex::new(
                 updater::initial_status(app.handle()),
             )));

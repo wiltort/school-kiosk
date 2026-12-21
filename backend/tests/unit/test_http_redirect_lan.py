@@ -6,10 +6,13 @@ import http.client
 import threading
 import time
 
+import pytest
 from src.core.http_redirect import (
     RedirectServer,
     start_http_redirect,
 )
+
+pytestmark = pytest.mark.slow
 
 HTTPS_PORT = 8443
 HTTP_REDIRECT_PORT = 8765
@@ -293,6 +296,22 @@ def test_redirect_rejects_external_ip():
             port,
             "/",
             host_header="8.8.8.8:8765",
+        )
+
+        assert status == 400
+        assert location == ""
+    finally:
+        _shutdown_server(server)
+
+
+def test_redirect_rejects_host_with_userinfo():
+    """Хост с userinfo → 400."""
+    server, port = _make_redirect_server()
+    try:
+        status, location = _http_request(
+            port,
+            "/",
+            host_header="evil.com@192.168.0.1",
         )
 
         assert status == 400

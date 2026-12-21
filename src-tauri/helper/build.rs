@@ -1,8 +1,3 @@
-//! Встраивает manifest.xml в school-kiosk-helper.exe.
-//!
-//! Manifest запрашивает права администратора (`requireAdministrator`),
-//! поэтому при запуске появляется UAC-диалог.
-
 fn main() {
     #[cfg(target_os = "windows")]
     {

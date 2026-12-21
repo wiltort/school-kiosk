@@ -43,8 +43,14 @@ build-backend: kill-backend ## Собрать Python-бэкенд в standalone 
 	echo "Tauri externalBin target: $$host"; \
 	cp $(BACKEND)/dist/python-backend.exe $(TAURI)/binaries/python-backend-$${host}.exe
 
+.PHONY: build-helper
+build-helper: ## Собрать elevated helper (school-kiosk-helper.exe)
+	cd $(TAURI)/helper && cargo build --release
+	mkdir -p $(TAURI)/resources/helper
+	cp $(TAURI)/helper/target/release/school-kiosk-helper.exe $(TAURI)/resources/helper/school-kiosk-helper.exe
+
 .PHONY: build
-build: build-backend ## Собрать установщик (frontend + backend exe + Tauri)
+build: build-backend build-helper ## Собрать установщик (frontend + backend exe + Tauri)
 	cd $(TAURI) && cargo tauri build
 
 .PHONY: run
@@ -89,6 +95,8 @@ lint-rust: ## Формат + clippy для Rust (src-tauri)
 .PHONY: test
 test: ## Запустить все тесты
 	$(POETRY) pytest
+	cd ..
+	cd $(TAURI) && cargo test
 
 .PHONY: test-unit
 test-unit: ## Запустить только unit-тесты

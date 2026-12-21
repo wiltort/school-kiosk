@@ -1,19 +1,4 @@
 //! Автообновление приложения из своей ветки (канала).
-//!
-//! Канал (`dev` / `main`) запекается на этапе сборки через переменную окружения
-//! `KIOSK_CHANNEL`, которую выставляет CI. Сборка из ветки `dev` всегда
-//! обновляется только из канала `dev`, из `main` — из канала `main`.
-//!
-//! Для каждого канала CI публикует JSON-фид `latest.json` в отдельную ветку
-//! репозитория `update-feed` по пути `<channel>/latest.json`, поэтому URL точки
-//! входа стабилен. Установщик (NSIS) подписан minisign; публичный ключ зашит
-//! в `tauri.conf.json`, и плагин отвергает неподписанные или подменённые
-//! обновления.
-//!
-//! Проверка обновлений выполняется при старте и далее по расписанию. Ход работы
-//! публикуется фронтенду через событие `update-status` (и доступен по запросу
-//! через IPC-команду `get_update_status`), чтобы экран киоска мог показывать
-//! актуальную версию, прогресс загрузки и ошибки.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -26,68 +11,42 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
-/// Ветка репозитория, в которую CI публикует фиды `latest.json`.
 const FEED_BRANCH: &str = "update-feed";
 
-/// Период повторной проверки обновлений, если первая не нашла ничего нового.
 const CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
-/// Имя события, которое получает фронтенд для отображения статуса.
 pub const STATUS_EVENT: &str = "update-status";
 
-/// Фаза обновления, которую видит фронтенд.
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdatePhase {
-    /// Идёт проверка наличия новой версии.
     Checking,
-    /// Новая версия найдена, файл скачивается.
     Downloading,
-    /// Обновление установлено, приложение перезапускается.
     Installing,
-    /// Обновлений нет, приложение актуально.
     UpToDate,
-    /// Произошла ошибка (сеть, подпись, нет фида и т.п.).
     Error,
 }
 
-/// Текущий статус обновления, публикуемый фронтенду.
 #[derive(Clone, Serialize)]
 pub struct UpdateStatus {
     pub phase: UpdatePhase,
     pub current_version: String,
     pub latest_version: Option<String>,
-    /// Скачано байт (только при `phase == Downloading`).
     pub downloaded: Option<u64>,
-    /// Всего байт (только при `phase == Downloading`).
     pub total: Option<u64>,
-    /// Человекочитаемое пояснение (например, текст ошибки).
     pub message: Option<String>,
 }
 
-/// Состояние обновления, доступное через `get_update_status`.
 pub struct UpdaterState(pub Mutex<UpdateStatus>);
 
-/// Канал обновления текущей сборки.
-///
-/// Задаётся на этапе сборки через `KIOSK_CHANNEL`. По умолчанию — `dev`.
 pub fn channel() -> &'static str {
     option_env!("KIOSK_CHANNEL").unwrap_or("dev")
 }
 
-/// Включено ли автообновление в этой сборке.
-///
-/// Автообновление активно только если сборка выполнена под конкретный канал
-/// (CI выставляет `KIOSK_CHANNEL`). Локальные релизные сборки без канала
-/// автообновление не запускают.
 pub fn is_enabled() -> bool {
     option_env!("KIOSK_CHANNEL").is_some()
 }
 
-/// Стабильный URL фида обновлений для текущего канала.
-///
-/// Репозиторий задаётся на этапе сборки через `KIOSK_REPO` (вид `owner/repo`),
-/// который CI берёт из `github.repository`. Фид живёт в ветке `update-feed`.
 fn endpoint() -> String {
     let repo = option_env!("KIOSK_REPO").unwrap_or("school-kiosk/school-kiosk");
     format!(
@@ -96,14 +55,8 @@ fn endpoint() -> String {
     )
 }
 
-// ============================================================================
-// Файловое логирование обновления
-// ============================================================================
-
-/// Имя файла лога обновления (внутри каталога данных приложения).
 const LOG_FILE: &str = "update.log";
 
-/// Каталог данных приложения, где хранится лог обновления.
 fn data_dir(app: &AppHandle) -> PathBuf {
     use tauri::Manager;
     app.path()
@@ -111,18 +64,15 @@ fn data_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir().join("school-kiosk"))
 }
 
-/// Полный путь к файлу лога обновления.
 fn log_path(app: &AppHandle) -> PathBuf {
     data_dir(app).join("logs").join(LOG_FILE)
 }
 
-/// Текущее время в формате `%Y-%m-%d %H:%M:%S` (локальная зона).
 fn timestamp_now() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    // Преобразуем эпоху в (год, месяц, день, час, мин, сек) по UTC.
     let days = secs / 86_400;
     let rem = secs % 86_400;
     let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
@@ -130,7 +80,6 @@ fn timestamp_now() -> String {
     format!("{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}")
 }
 
-/// Числа дней → календарная дата (алгоритм Говарда Хиннанта).
 fn civil_from_days(z: u64) -> (i64, u32, u32) {
     let z = z as i64 + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -144,8 +93,6 @@ fn civil_from_days(z: u64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// Пишет строку в файл лога (создаёт каталог при необходимости) и дублирует
-/// в stderr. Ошибки записи в файл игнорируются — они не должны ломать работу.
 fn log_line(app: &AppHandle, level: &str, message: &str) {
     let line = format!("[{}] [{level}] {message}", timestamp_now());
     eprintln!("[updater] {message}");
@@ -164,7 +111,6 @@ fn log_line(app: &AppHandle, level: &str, message: &str) {
     }
 }
 
-/// Начальный статус (до первого результата проверки).
 pub fn initial_status(app: &AppHandle) -> UpdateStatus {
     UpdateStatus {
         phase: UpdatePhase::Checking,
@@ -176,7 +122,6 @@ pub fn initial_status(app: &AppHandle) -> UpdateStatus {
     }
 }
 
-/// Публикует новый статус: сохраняет его в состоянии и шлёт событие фронтенду.
 fn set_status(app: &AppHandle, status: UpdateStatus) {
     if let Some(state) = app.try_state::<UpdaterState>() {
         if let Ok(mut guard) = state.0.lock() {
@@ -186,11 +131,7 @@ fn set_status(app: &AppHandle, status: UpdateStatus) {
     let _ = app.emit(STATUS_EVENT, &status);
 }
 
-/// Запускает фоновое автообновление: проверяет при старте, затем по расписанию.
-///
-/// Не блокирует обычный запуск приложения — работает в отдельной задаче.
 pub fn spawn_auto_update(app: AppHandle) {
-    // TODO(diag): какую версию скомпилирован запущенный бинарник и где он лежит.
     log_line(
         &app,
         "DIAG",
@@ -213,9 +154,7 @@ pub fn spawn_auto_update(app: AppHandle) {
         ),
     );
     std::mem::drop(tauri::async_runtime::spawn(async move {
-        // Первая проверка — сразу при старте.
         run_check(&app).await;
-        // Дальше — повторяем по расписанию, пока приложение запущено.
         loop {
             tokio::time::sleep(CHECK_INTERVAL).await;
             run_check(&app).await;
@@ -223,7 +162,6 @@ pub fn spawn_auto_update(app: AppHandle) {
     }));
 }
 
-/// Выполняет один цикл проверки/установки и публикует статус фронтенду.
 async fn run_check(app: &AppHandle) {
     if let Err(err) = check_once(app).await {
         let current = app.package_info().version.to_string();
@@ -243,7 +181,6 @@ async fn run_check(app: &AppHandle) {
     }
 }
 
-/// Проверяет наличие обновления в канале и при необходимости устанавливает его.
 async fn check_once(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let current = app.package_info().version.to_string();
 
@@ -273,7 +210,6 @@ async fn check_once(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     let Some(update) = update else {
-        // Обновлений нет — приложение актуально.
         log_line(app, "INFO", "ответ фида: обновлений нет, версия актуальна");
         set_status(
             app,
@@ -299,7 +235,6 @@ async fn check_once(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let app_dl = app.clone();
     let cur_dl = current.clone();
     let latest_dl = latest.clone();
-    // Для лога прогресса логируем только каждый N-й вызов, чтобы не засорять файл.
     let last_logged = Arc::new(AtomicU64::new(0));
     let app_fin = app.clone();
     let cur_fin = current.clone();
@@ -309,7 +244,6 @@ async fn check_once(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .download_and_install(
             move |downloaded, total| {
                 let downloaded_u64 = downloaded as u64;
-                // Логируем прогресс: каждые ~1 МБ или завершение.
                 let step: u64 = 1024 * 1024;
                 let bucket = downloaded_u64 / step;
                 let prev = last_logged.load(Ordering::Relaxed);
@@ -357,8 +291,6 @@ async fn check_once(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         )
         .await?;
 
-    // После успешной тихой установки NSIS сам перезапускает приложение —
-    // здесь ничего дополнительно делать не нужно.
     log_line(
         app,
         "INFO",
@@ -367,7 +299,6 @@ async fn check_once(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Возвращает текущий статус обновления (для запроса при загрузке страницы).
 #[tauri::command]
 pub fn get_update_status(app: AppHandle) -> UpdateStatus {
     let status = match app.try_state::<UpdaterState>() {
@@ -378,7 +309,6 @@ pub fn get_update_status(app: AppHandle) -> UpdateStatus {
             .unwrap_or_else(|_| initial_status(&app)),
         None => initial_status(&app),
     };
-    // TODO(diag): что десктоп получает как текущую версию при загрузке.
     log_line(
         &app,
         "DIAG",

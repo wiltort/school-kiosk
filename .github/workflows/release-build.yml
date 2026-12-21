@@ -132,6 +132,13 @@ jobs:
           mkdir -p src-tauri/binaries
           cp backend/dist/python-backend.exe "src-tauri/binaries/python-backend-${host}.exe"
 
+      - name: Build elevated helper
+        shell: bash
+        run: |
+          cd src-tauri/helper && cargo build --release
+          mkdir -p ../resources/helper
+          cp helper/target/release/school-kiosk-helper.exe ../resources/helper/
+
       - name: Set release version
         run: python scripts/set_release_version.py --version "${{ steps.meta.outputs.version }}"
 

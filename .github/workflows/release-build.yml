@@ -135,9 +135,9 @@ jobs:
       - name: Build elevated helper
         shell: bash
         run: |
-          cd src-tauri/helper && cargo build --release
-          mkdir -p ../resources/helper
-          cp helper/target/release/school-kiosk-helper.exe ../resources/helper/
+          cargo build --release --manifest-path src-tauri/helper/Cargo.toml
+          mkdir -p src-tauri/resources/helper
+          cp src-tauri/target/release/school-kiosk-helper.exe src-tauri/resources/helper/school-kiosk-helper.exe
 
       - name: Set release version
         run: python scripts/set_release_version.py --version "${{ steps.meta.outputs.version }}"
@@ -149,10 +149,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.MINISIGN_PRIVATE_KEY_PASSWORD }}
           KIOSK_CHANNEL: ${{ steps.meta.outputs.channel }}
           KIOSK_REPO: ${{ github.repository }}
-          # Включаем генерацию updater-артефактов только в CI через CLI-флаг --config,
-          # который tauri-cli применяет гарантированно (env TAURI_CONFIG не всегда
-          # мержится при `cargo tauri build`). Локальная `make build` без этого
-          # флага может работать и без подписанных артефактов.
         run: cd src-tauri && cargo tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
       - name: Verify updater signatures

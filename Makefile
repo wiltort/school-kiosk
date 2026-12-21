@@ -45,9 +45,9 @@ build-backend: kill-backend ## Собрать Python-бэкенд в standalone 
 
 .PHONY: build-helper
 build-helper: ## Собрать elevated helper (school-kiosk-helper.exe)
-	cd $(TAURI)/helper && cargo build --release
+	cargo build --release --manifest-path $(TAURI)/helper/Cargo.toml
 	mkdir -p $(TAURI)/resources/helper
-	cp $(TAURI)/helper/target/release/school-kiosk-helper.exe $(TAURI)/resources/helper/school-kiosk-helper.exe
+	cp $(TAURI)/target/release/school-kiosk-helper.exe $(TAURI)/resources/helper/school-kiosk-helper.exe
 
 .PHONY: build
 build: build-backend build-helper ## Собрать установщик (frontend + backend exe + Tauri)

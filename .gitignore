@@ -163,3 +163,4 @@ data/
 tmp-data/
 .gigaide/
 .gigacode_vsc/
+src-tauri/resources/helper/school-kiosk-helper.exe

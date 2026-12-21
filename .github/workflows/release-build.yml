@@ -149,10 +149,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.MINISIGN_PRIVATE_KEY_PASSWORD }}
           KIOSK_CHANNEL: ${{ steps.meta.outputs.channel }}
           KIOSK_REPO: ${{ github.repository }}
-          # Включаем генерацию updater-артефактов только в CI через CLI-флаг --config,
-          # который tauri-cli применяет гарантированно (env TAURI_CONFIG не всегда
-          # мержится при `cargo tauri build`). Локальная `make build` без этого
-          # флага может работать и без подписанных артефактов.
         run: cd src-tauri && cargo tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
       - name: Verify updater signatures

@@ -1,7 +1,4 @@
 //! Управление Python-бэкендом как child process.
-//!
-//! Приложение запускает FastAPI-бэкенд и следит за его жизненным циклом:
-//! при закрытии Tauri бэкенд тоже должен остановиться.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,40 +10,20 @@ use tauri::{AppHandle, Manager};
 
 use crate::{BACKEND_HTTPS_PORT, BACKEND_HTTP_PORT};
 
-/// Сколько ждать готовности бэкенда при старте.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
-/// Интервал между health-check запросами.
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
 
-/// Обёртка над дочерним процессом Python-бэкенда.
 pub struct BackendProcess {
     child: Child,
-    /// Windows Job Object, в который помещено всё дерево процессов бэкенда.
-    ///
-    /// С флагом `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ОС убивает процессы job,
-    /// как только закрывается последний хэндл job. Хэндл живёт в этом поле,
-    /// поэтому его закрытие (в том числе автоматическое — при завершении
-    /// `kiosk.exe` через `std::process::exit`, `TerminateProcess` или падение)
-    /// гарантированно убивает бэкенд: сирот не остаётся даже на путях, где
-    /// деструкторы Rust не выполняются.
+
     #[cfg(target_os = "windows")]
     job: Option<job::JobObject>,
-    /// Защита от повторной остановки: `shutdown` вызывается из `RunEvent::Exit`,
-    /// IPC-команд `exit_app`/`restart_app` и `Drop`.
+
     stopped: bool,
 }
 
 impl BackendProcess {
-    /// Спавнит бэкенд в фоне и блокирует поток до тех пор, пока тот не ответит
-    /// на health-check (или не истечёт таймаут).
     pub fn spawn_and_wait(app: &AppHandle) -> io::Result<Self> {
-        // Порт уже занят — значит, живёт бэкенд от предыдущего запуска.
-        // В dev на Windows poetry/uvicorn порождают цепочку процессов, и
-        // `child.kill()` не завершает её целиком (см. `shutdown`). Без этой
-        // проверки health-check ниже «успешно» ответит на старый процесс,
-        // новый бэкенд упадёт с `address already in use`, а приложение будет
-        // работать со старым кодом: свежие правки не применяются, запросов
-        // нет в логах — то есть тихая рассинхронизация кода и рантайма.
         let port = backend_port(app);
         if is_port_busy(port) {
             return Err(io::Error::new(
@@ -60,8 +37,6 @@ impl BackendProcess {
 
         let child = spawn_backend(app)?;
 
-        // Привязываем процесс (и всех его потомков) к Job Object сразу после
-        // спавна. Дальше жизненный цикл бэкенда гарантирует сама ОС.
         #[cfg(target_os = "windows")]
         let job = match job::JobObject::create_and_assign(child.id()) {
             Ok(job) => {
@@ -101,7 +76,6 @@ impl BackendProcess {
             thread::sleep(POLL_INTERVAL);
         }
 
-        // Таймаут — останавливаем бэкенд и сообщаем об ошибке.
         proc.shutdown();
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
@@ -109,12 +83,6 @@ impl BackendProcess {
         ))
     }
 
-    /// Останавливает дочерний процесс вместе с потомками (вызывается при выходе).
-    ///
-    /// На Windows dev-бэкенд запускается цепочкой `cmd -> uvicorn.exe ->
-    /// python.exe`: `child.kill()` завершает только непосредственный процесс,
-    /// а сервер остаётся сиротой и продолжает держать порт 8765. Поэтому на
-    /// Windows завершаем всё дерево через `taskkill /T`.
     pub fn shutdown(&mut self) {
         if self.stopped {
             return;
@@ -137,9 +105,6 @@ impl BackendProcess {
                 .status();
             eprintln!("[backend] taskkill /F /T /PID {pid} -> {status:?}");
 
-            // Закрываем хэндл Job Object: kill-on-close добьёт всё, что
-            // осталось в дереве (например, потомков, переживших taskkill,
-            // или отвязавшийся uvicorn).
             if let Some(job) = self.job.take() {
                 drop(job);
                 eprintln!("[backend] Job Object закрыт (потомки убиты ОС)");
@@ -162,25 +127,17 @@ impl Drop for BackendProcess {
     }
 }
 
-/// Останавливает бэкенд из managed-state приложения, если он ещё жив.
-///
-/// Нужен на путях выхода, где деструкторы Rust **не** выполняются: `tao`
-/// завершает event-loop через `std::process::exit`, поэтому `Drop` для
-/// [`BackendProcess`] не вызывается. Вызывается из `RunEvent::Exit` и из
-/// IPC-команд `exit_app`/`restart_app`.
 pub fn shutdown_backend(app: &AppHandle) {
     let Some(state) = app.try_state::<std::sync::Mutex<BackendProcess>>() else {
         return;
     };
     let mut backend = match state.inner().lock() {
         Ok(guard) => guard,
-        // Мьютекс отравлен после паники: состояние всё равно доступно.
         Err(poisoned) => poisoned.into_inner(),
     };
     backend.shutdown();
 }
 
-/// Windows Job Object: привязка дерева процессов бэкенда к `kiosk.exe`.
 #[cfg(target_os = "windows")]
 mod job {
     use std::ffi::c_void;
@@ -195,16 +152,9 @@ mod job {
     };
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
 
-    /// Хэндл job-объекта. Пока он открыт, ОС удерживает все процессы job;
-    /// при закрытии (включая аварийное завершение `kiosk.exe`, когда ОС сама
-    /// закрывает хэндлы) убивает их.
-    ///
-    /// Хэндл хранится как `usize`, т.к. `HANDLE` (сырой указатель) не реализует
-    /// `Send`/`Sync`, а `BackendProcess` живёт в managed-state Tauri.
     pub struct JobObject(usize);
 
     impl JobObject {
-        /// Создаёт job с `KILL_ON_JOB_CLOSE` и помещает в него процесс `pid`.
         pub fn create_and_assign(pid: u32) -> io::Result<Self> {
             unsafe {
                 let job = CreateJobObjectW(None, PCWSTR::null()).map_err(to_io)?;
@@ -219,7 +169,6 @@ mod job {
                 )
                 .map_err(to_io)?;
 
-                // PROCESS_SET_QUOTA обязателен для AssignProcessToJobObject.
                 let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid)
                     .map_err(to_io)?;
                 let assigned = AssignProcessToJobObject(job, process);
@@ -244,13 +193,6 @@ mod job {
     }
 }
 
-/// Вычитывает stdout/stderr дочернего процесса в фоновых потоках.
-///
-/// Без этого каналы (буфер ~64 КБ) рано или поздно переполняются, и бэкенд
-/// блокируется на записи в stderr — выглядит как «зависший» процесс. Свой лог
-/// Python-бэкенд пишет в файл (`<data_dir>/logs/backend.log`), сюда попадают
-/// лишь остатки вывода (uvicorn и т.п.), поэтому строки просто выводим
-/// в stderr оболочки.
 fn drain_child_output(mut child: Child) -> Child {
     if let Some(reader) = child.stdout.take() {
         drain_pipe(reader, "stdout");
@@ -261,7 +203,6 @@ fn drain_child_output(mut child: Child) -> Child {
     child
 }
 
-/// Читает переданный pipe до EOF в отдельном потоке.
 fn drain_pipe<R: io::Read + Send + 'static>(reader: R, label: &'static str) {
     std::thread::spawn(move || {
         use std::io::{BufRead, BufReader};
@@ -272,16 +213,7 @@ fn drain_pipe<R: io::Read + Send + 'static>(reader: R, label: &'static str) {
     });
 }
 
-/// Запускает Python-бэкенд.
-///
-/// Приоритет:
-///   1. Явное переопределение через `SCHOOL_KIOSK_BACKEND_CMD` (для тестов).
-///   2. Dev (`debug_assertions`): через Poetry из папки `backend/`,
-///      `poetry run uvicorn src.main:app --host 127.0.0.1 --port 8765`.
-///   3. Release: собранный PyInstaller-ем `python-backend.exe`, лежащий рядом
-///      с `kiosk.exe`.
 fn spawn_backend(app: &AppHandle) -> io::Result<Child> {
-    // user-переопределённая команда (аргументы уже в строке)
     if backend_command_override() {
         let mut cmd = Command::new(backend_command());
         cmd.args(backend_args());
@@ -312,13 +244,6 @@ fn spawn_backend(app: &AppHandle) -> io::Result<Child> {
     }
 }
 
-/// Прокидывает бэкенду переменные окружения, связанные с runtime-настройками.
-///
-/// Собственник настроек — бэкенд (`settings.json` в каталоге данных), поэтому
-/// каталог статики сюда больше не передаётся. Здесь только:
-///   - `SCHOOL_KIOSK_APP_EXE` — путь к `kiosk.exe` для автозагрузки (winreg);
-///   - `SCHOOL_KIOSK_LEGACY_SETTINGS_FILE` — legacy-файл настроек Tauri,
-///     из которого бэкенд на первом запуске переносит `static_dir` (seed).
 fn apply_runtime_env(cmd: &mut Command, app: &AppHandle) {
     if let Ok(exe) = std::env::current_exe() {
         cmd.env("SCHOOL_KIOSK_APP_EXE", exe);
@@ -328,15 +253,11 @@ fn apply_runtime_env(cmd: &mut Command, app: &AppHandle) {
     }
 }
 
-/// Путь к legacy-файлу настроек Tauri (`app_config_dir/settings.json`).
 fn legacy_settings_file(app: &AppHandle) -> Option<PathBuf> {
     let cfg_dir = app.path().app_config_dir().ok()?;
     Some(crate::settings::settings_file_path(&cfg_dir))
 }
 
-/// Запускает standalone-бэкенд (`python-backend.exe` от PyInstaller),
-/// который лежит рядом с `kiosk.exe`. Каталог данных и сетевые параметры
-/// передаются через переменные окружения.
 #[cfg(not(debug_assertions))]
 fn spawn_packaged_backend(app: &AppHandle) -> io::Result<Child> {
     let exe_dir = std::env::current_exe()?
@@ -360,14 +281,10 @@ fn spawn_packaged_backend(app: &AppHandle) -> io::Result<Child> {
 
     let mut cmd = Command::new(backend_exe);
     cmd.env("SCHOOL_KIOSK_DATA_DIR", data_dir(app))
-        // Слушаем на всех интерфейсах, чтобы киоск был доступен по LAN.
         .env("BACKEND_SERVER_HOST", "0.0.0.0")
         .env("BACKEND_DEBUG", "false")
-        // Каталог собранного SPA, который бэкенд раздаёт (см. config.py).
         .env("SCHOOL_KIOSK_FRONTEND_DIR", &frontend_dir);
     if cert.is_file() && key.is_file() {
-        // TLS включён: HTTPS на новом порту + plain-HTTP редиректор на старом
-        // (для обратной совместимости со старыми http:// закладками).
         cmd.env("BACKEND_SERVER_PORT", BACKEND_HTTPS_PORT.to_string())
             .env("BACKEND_HTTP_REDIRECT_PORT", BACKEND_HTTP_PORT.to_string())
             .env("BACKEND_SSL_CERTFILE", &cert)
@@ -377,8 +294,6 @@ fn spawn_packaged_backend(app: &AppHandle) -> io::Result<Child> {
              (HTTP {BACKEND_HTTP_PORT} -> HTTPS)"
         );
     } else {
-        // Сертификата нет (установщик не сгенерировал) — работаем по HTTP,
-        // чтобы киоск не остался неработоспособным.
         cmd.env("BACKEND_SERVER_PORT", BACKEND_HTTP_PORT.to_string());
         eprintln!(
             "[backend] сертификат не найден ({}), запускаю по HTTP на порту {BACKEND_HTTP_PORT}",
@@ -390,36 +305,20 @@ fn spawn_packaged_backend(app: &AppHandle) -> io::Result<Child> {
     Ok(drain_child_output(child))
 }
 
-/// Фактический порт бэкенда для текущего запуска.
-///
-/// Определяется реальным наличием TLS (валидные `cert.pem`/`key.pem`), а не
-/// только профилем сборки: в release без сертификата бэкенд поднимается по
-/// HTTP на `BACKEND_HTTP_PORT` (см. `spawn_packaged_backend`), поэтому и
-/// health-check должен стучаться на тот же порт. В dev TLS не используется.
 fn backend_port(app: &AppHandle) -> u16 {
     backend_port_for_tls(tls_effective(app))
 }
 
-/// Включён ли TLS фактически для текущего запуска.
-///
-/// В release — по наличию файлов сертификата (см. `tls_enabled`). В dev
-/// бэкенд всегда запускается по HTTP (см. `spawn_backend`), поэтому TLS
-/// считается выключенным независимо от наличия файлов.
 #[cfg(not(debug_assertions))]
 fn tls_effective(app: &AppHandle) -> bool {
     tls_enabled(app)
 }
 
-/// dev-вариант `tls_effective`: TLS всегда выключен.
 #[cfg(debug_assertions)]
 fn tls_effective(_app: &AppHandle) -> bool {
     false
 }
 
-/// Порт бэкенда по факту наличия TLS: HTTPS при сертификате, иначе HTTP.
-///
-/// Чистая функция без доступа к ФС и серверу — используется и в рантайме,
-/// и в тестах (детерминированно).
 pub fn backend_port_for_tls(tls_enabled: bool) -> u16 {
     if tls_enabled {
         BACKEND_HTTPS_PORT
@@ -428,43 +327,31 @@ pub fn backend_port_for_tls(tls_enabled: bool) -> u16 {
     }
 }
 
-/// URL бэкенда (SPA) по факту наличия TLS: `https` при сертификате, иначе
-/// `http`. Чистая функция — используется в рантайме и в тестах.
 pub fn backend_url_for_tls(tls_enabled: bool) -> String {
     let scheme = if tls_enabled { "https" } else { "http" };
     let port = backend_port_for_tls(tls_enabled);
     format!("{scheme}://127.0.0.1:{port}/")
 }
 
-/// Каталог `https` внутри каталога данных приложения (сертификат/ключ).
 #[cfg(not(debug_assertions))]
 fn https_dir(app: &AppHandle) -> PathBuf {
     data_dir(app).join("https")
 }
 
-/// Включён ли TLS: установщик сгенерировал оба файла сертификата.
 #[cfg(not(debug_assertions))]
 pub fn tls_enabled(app: &AppHandle) -> bool {
     tls_enabled_in(&https_dir(app))
 }
 
-/// Включён ли TLS по наличию `cert.pem`/`key.pem` в каталоге `https`.
-///
-/// Чистая проверка ФС без привязки к Tauri — переиспользуется в `tls_enabled`
-/// и тестируется на временном каталоге.
 pub fn tls_enabled_in(https_dir: &Path) -> bool {
     https_dir.join("cert.pem").is_file() && https_dir.join("key.pem").is_file()
 }
 
-/// URL, по которому WebView грузит SPA: HTTPS при наличии сертификата,
-/// иначе — HTTP-фолбэк (обратная совместимость).
 #[cfg(not(debug_assertions))]
 pub fn frontend_url(app: &AppHandle) -> String {
     backend_url_for_tls(tls_enabled(app))
 }
 
-/// Каталог данных приложения (БД и загрузки изображений) — используется в
-/// продакшене и передаётся бэкенду через `SCHOOL_KIOSK_DATA_DIR`.
 #[cfg(not(debug_assertions))]
 fn data_dir(app: &AppHandle) -> PathBuf {
     use tauri::Manager;
@@ -473,8 +360,6 @@ fn data_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir().join("school-kiosk"))
 }
 
-/// Путь к папке бэкенда (корень репозитория + `backend`). Нужен только в dev,
-/// где бэкенд запускается через Poetry; в release его заменяет packaged-бэкенд.
 #[cfg(debug_assertions)]
 fn backend_dir() -> PathBuf {
     std::env::var_os("SCHOOL_KIOSK_BACKEND_DIR")
@@ -482,7 +367,6 @@ fn backend_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../backend"))
 }
 
-/// Имя исполняемого файла: `poetry` по умолчанию, либо из env.
 fn backend_command() -> String {
     std::env::var("SCHOOL_KIOSK_BACKEND_CMD").unwrap_or_else(|_| "poetry".into())
 }
@@ -492,21 +376,17 @@ fn backend_command_override() -> bool {
 }
 
 fn backend_args() -> Vec<String> {
-    // Для простоты берём команду из env целиком как один аргумент.
     std::env::var("SCHOOL_KIOSK_BACKEND_CMD")
         .map(|s| vec![s])
         .unwrap_or_default()
 }
 
-/// Занят ли TCP-порт на loopback (например, бэкендом прошлого запуска).
 fn is_port_busy(port: u16) -> bool {
     use std::net::TcpListener;
 
     TcpListener::bind(("127.0.0.1", port)).is_err()
 }
 
-/// Пинг бэкенда через TCP connect на фактическом порту `port`
-/// (быстрый health-check без HTTP-парсинга).
 fn is_backend_ready(port: u16) -> bool {
     use std::net::TcpStream;
     TcpStream::connect_timeout(

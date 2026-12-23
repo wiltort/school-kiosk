@@ -4,6 +4,8 @@ import { useIdleTimeout } from "./hooks/useIdleTimeout";
 import { useKioskConfig } from "./hooks/useKioskConfig";
 import { useDesktopAdminPoll } from "./hooks/useDesktopAdminPoll";
 import AdminPersonIcon from "./components/AdminPersonIcon";
+import Garland from "./components/Garland";
+import Snowfall from "./components/Snowfall";
 import AnnouncementsView from "./views/AnnouncementsView";
 import HomeView from "./views/HomeView";
 import ScheduleView from "./views/ScheduleView";
@@ -127,6 +129,10 @@ export default function App() {
 
   return (
     <div className="app">
+      {/* Новогоднее оформление: снег на фоне и гирлянда в углу экрана */}
+      <Snowfall />
+      <Garland />
+
       {isAdmin && (
         <AdminMenuBar
           activeSection={view === "admin" ? adminSection : null}

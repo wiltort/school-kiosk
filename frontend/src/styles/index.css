@@ -16,6 +16,9 @@
 @import "./components/version-badge.css";
 @import "./components/admin-icon-button.css";
 
+/* --- Новогоднее оформление (снег, гирлянда, ёлка) --- */
+@import "./components/new-year.css";
+
 /* --- Экраны --- */
 @import "./screens/home.css";
 @import "./screens/shared.css";

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import AppIcon from "../components/AppIcon";
 import AnnouncementTicker from "../components/AnnouncementTicker";
+import ChristmasTree from "../components/ChristmasTree";
 import LanInfoPanel from "../components/LanInfoPanel";
 import AnnouncementsIcon from "../components/icons/AnnouncementsIcon";
 import ScheduleIcon from "../components/icons/ScheduleIcon";
@@ -58,12 +59,15 @@ export default function HomeView({
   return (
     <section className="home">
       <header className="home__header">
-        <img
-          src={kioskLogo}
-          alt="Логотип школы"
-          className="home__logo"
-          draggable={false}
-        />
+        <div className="home__brand">
+          <img
+            src={kioskLogo}
+            alt="Логотип школы"
+            className="home__logo"
+            draggable={false}
+          />
+          <ChristmasTree />
+        </div>
         <h1 className="home__title">Школьный киоск</h1>
         <p className="home__subtitle">{subtitle}</p>
       </header>

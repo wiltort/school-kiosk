@@ -1,0 +1,145 @@
+/* ============================= Новогоднее оформление ============================= */
+
+/* --- Падающий снег на фоне --- */
+.snowfall {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.snowfall__flake {
+  position: absolute;
+  top: -12vh;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    #ffffff,
+    rgba(255, 255, 255, 0.75) 55%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.7);
+  filter: blur(0.4px);
+  animation-name: snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes snow-fall {
+  0% {
+    transform: translate3d(calc(-1 * var(--sway, 0px)), -12vh, 0);
+  }
+  25% {
+    transform: translate3d(var(--sway, 0px), 22vh, 0);
+  }
+  50% {
+    transform: translate3d(calc(-1 * var(--sway, 0px)), 52vh, 0);
+  }
+  75% {
+    transform: translate3d(var(--sway, 0px), 84vh, 0);
+  }
+  100% {
+    transform: translate3d(calc(-1 * var(--sway, 0px)), 112vh, 0);
+  }
+}
+
+/* --- Гирлянда в углу экрана --- */
+.garland {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: clamp(180px, 24vw, 340px);
+  pointer-events: none;
+}
+
+.garland__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.garland__wire {
+  stroke: #334155;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.garland__bulb {
+  animation: garland-twinkle 2.4s ease-in-out infinite;
+}
+
+.garland__bulb-glow {
+  opacity: 0.9;
+  filter: blur(3px);
+}
+
+.garland__bulb-core {
+  opacity: 0.95;
+}
+
+@keyframes garland-twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* --- Ёлочка возле логотипа --- */
+.home__brand {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: clamp(6px, 1vw, 14px);
+}
+
+.home__tree {
+  width: clamp(56px, 7vw, 92px);
+  height: auto;
+  margin-bottom: 6px;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.4));
+  user-select: none;
+}
+
+.tree__star {
+  animation: tree-star-glow 1.8s ease-in-out infinite;
+}
+
+.tree__ornament {
+  animation: tree-twinkle 2.2s ease-in-out infinite;
+}
+
+@keyframes tree-star-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px rgba(250, 204, 21, 0.8));
+  }
+  50% {
+    filter: drop-shadow(0 0 8px rgba(250, 204, 21, 1));
+  }
+}
+
+@keyframes tree-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* --- Уважение к настройке «уменьшить движение» --- */
+@media (prefers-reduced-motion: reduce) {
+  .snowfall__flake,
+  .garland__bulb,
+  .tree__star,
+  .tree__ornament {
+    animation: none;
+  }
+}

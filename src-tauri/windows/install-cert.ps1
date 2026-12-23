@@ -58,7 +58,11 @@ function ConvertFrom-PemBody {
     $b64 = ($pem -split "`r?`n" |
         Where-Object { $_ -notmatch '-----' -and $_.Trim() -ne '' }) -join ''
     if (-not $b64) { throw "пустой или не-PEM файл: $Path" }
-    return [Convert]::FromBase64String($b64)
+    # Унарная запятая не даёт PowerShell «развернуть» byte[] в Object[] при
+    # возврате из функции. Иначе New-Object X509Certificate2 получит Object[]
+    # и выберет конструктор от строки (PathTooLongException) — валидация всегда
+    # падала бы, а установщик выдавал ложное «не удалось установить сертификат».
+    return , [Convert]::FromBase64String($b64)
 }
 
 function Get-CertFromPem {
@@ -80,7 +84,12 @@ function Get-RsaPrivateKeyModulus {
     # RSAPrivateKey ::= SEQUENCE { version INTEGER, modulus INTEGER, ... }
     if ($der[$offset] -ne 0x02) { throw "ожидался INTEGER version в ключе: $Path" }
     $offset++
-    $offset += (Read-DerLength -Data $der -Offset ([ref]$offset))
+    # Read-DerLength двигает $offset по ref. Нельзя писать
+    # `$offset += (Read-DerLength ... ([ref]$offset))`: в составном присваивании
+    # PowerShell читает старое значение $offset и теряет сдвиг на длину поля,
+    # из-за чего следующий тег читается со смещением. Читаем длину отдельно.
+    $versionLen = Read-DerLength -Data $der -Offset ([ref]$offset)
+    $offset += $versionLen
     if ($der[$offset] -ne 0x02) { throw "ожидался INTEGER modulus в ключе: $Path" }
     $offset++
     $modLen = Read-DerLength -Data $der -Offset ([ref]$offset)

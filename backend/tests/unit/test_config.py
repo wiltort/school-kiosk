@@ -1,5 +1,6 @@
 """Юнит-тесты для конфигурации приложения."""
 
+import logging
 import tomllib
 
 from src.core.config import BASE_DIR, Settings, _read_app_version
@@ -63,3 +64,66 @@ def test_static_dir_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("SCHOOL_KIOSK_STATIC_DIR", str(target))
     settings = Settings()
     assert settings.static_dir == target
+
+
+def test_tls_disabled_by_default(monkeypatch):
+    """Без заданных путей сертификата/ключа TLS отключён."""
+    monkeypatch.delenv("BACKEND_SSL_CERTFILE", raising=False)
+    monkeypatch.delenv("BACKEND_SSL_KEYFILE", raising=False)
+    settings = Settings()
+    assert settings.tls_enabled is False
+
+
+def test_tls_disabled_when_only_one_path(tmp_path):
+    """Если задан только сертификат или только ключ — TLS отключён."""
+    cert = tmp_path / "cert.pem"
+    cert.write_text("cert", encoding="utf-8")
+
+    assert Settings(ssl_certfile=str(cert)).tls_enabled is False
+    assert Settings(ssl_keyfile=str(cert)).tls_enabled is False
+
+
+def test_tls_disabled_when_files_missing(tmp_path):
+    """TLS отключён, если файлы сертификата/ключа отсутствуют."""
+    settings = Settings(
+        ssl_certfile=str(tmp_path / "cert.pem"),
+        ssl_keyfile=str(tmp_path / "key.pem"),
+    )
+    assert settings.tls_enabled is False
+
+
+def test_tls_enabled_when_both_files_exist(tmp_path):
+    """TLS включён, когда оба файла реально существуют."""
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    cert.write_text("cert", encoding="utf-8")
+    key.write_text("key", encoding="utf-8")
+
+    settings = Settings(ssl_certfile=str(cert), ssl_keyfile=str(key))
+    assert settings.tls_enabled is True
+
+
+def test_tls_missing_key_logs_warning_with_reason(caplog, tmp_path):
+    """При отсутствии файла ключа пишется WARNING с путём к нему."""
+    cert = tmp_path / "cert.pem"
+    cert.write_text("cert", encoding="utf-8")
+    settings = Settings(
+        ssl_certfile=str(cert),
+        ssl_keyfile=str(tmp_path / "missing-key.pem"),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="src.core.config"):
+        assert settings.tls_enabled is False
+
+    assert "TLS отключён" in caplog.text
+    assert "missing-key.pem" in caplog.text
+
+
+def test_tls_partial_paths_logs_warning(caplog, tmp_path):
+    """При заданном только одном пути пишется WARNING про пару путей."""
+    settings = Settings(ssl_certfile=str(tmp_path / "cert.pem"))
+
+    with caplog.at_level(logging.WARNING, logger="src.core.config"):
+        assert settings.tls_enabled is False
+
+    assert "только один из путей" in caplog.text

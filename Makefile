@@ -31,6 +31,7 @@ build-backend: kill-backend ## Собрать Python-бэкенд в standalone 
 		--collect-submodules uvicorn \
 		--hidden-import aiosqlite \
 		--hidden-import src.core.security \
+		--hidden-import src.core.certgen \
 		--hidden-import bcrypt \
 		--add-data "alembic;alembic" \
 		--add-data "alembic.ini;." \
@@ -42,8 +43,14 @@ build-backend: kill-backend ## Собрать Python-бэкенд в standalone 
 	echo "Tauri externalBin target: $$host"; \
 	cp $(BACKEND)/dist/python-backend.exe $(TAURI)/binaries/python-backend-$${host}.exe
 
+.PHONY: build-helper
+build-helper: ## Собрать elevated helper (school-kiosk-helper.exe)
+	cargo build --release --manifest-path $(TAURI)/helper/Cargo.toml
+	mkdir -p $(TAURI)/resources/helper
+	cp $(TAURI)/target/release/school-kiosk-helper.exe $(TAURI)/resources/helper/school-kiosk-helper.exe
+
 .PHONY: build
-build: build-backend ## Собрать установщик (frontend + backend exe + Tauri)
+build: build-backend build-helper ## Собрать установщик (frontend + backend exe + Tauri)
 	cd $(TAURI) && cargo tauri build
 
 .PHONY: run
@@ -66,6 +73,10 @@ install-backend: ## Установить все зависимости (вклю
 run-backend: ## Запустить сервер backend (uvicorn с hot-reload)
 	$(POETRY) app
 
+.PHONY: https-cert
+https-cert: ## Сгенерировать самоподписанный HTTPS-сертификат для dev (backend/data/https)
+	$(POETRY) python -m src.core.certgen --generate-cert data/https --force
+
 .PHONY: lint-frontend
 lint-frontend: ## Линт + проверка типов + форматирования frontend
 	cd $(FRONTEND) && npm run lint
@@ -84,6 +95,8 @@ lint-rust: ## Формат + clippy для Rust (src-tauri)
 .PHONY: test
 test: ## Запустить все тесты
 	$(POETRY) pytest
+	cd ..
+	cd $(TAURI) && cargo test
 
 .PHONY: test-unit
 test-unit: ## Запустить только unit-тесты

@@ -1,6 +1,6 @@
 # Stops only this build's backend processes:
 #   1. release python-backend.exe from <repo>/backend/dist (matched by exact path);
-#   2. dev uvicorn/python serving src.main (including the one listening on 8765).
+#   2. dev uvicorn/python serving src.main (including the ones on 8765/8443).
 # Processes of other projects are not touched.
 #
 # Kept in a separate script (instead of a Makefile one-liner) because `$_`
@@ -28,7 +28,7 @@ Get-CimInstance Win32_Process |
         $_.Name -in @('python.exe', 'uvicorn.exe') -and
         (
             $_.CommandLine -match 'src\.main' -or
-            ($_.CommandLine -match 'uvicorn' -and $_.CommandLine -match '8765')
+            ($_.CommandLine -match 'uvicorn' -and $_.CommandLine -match '8765|8443')
         )
     } |
     ForEach-Object {

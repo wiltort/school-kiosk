@@ -50,7 +50,9 @@
       "binaries/python-backend"
     ],
     "resources": [
-      "web/dist"
+      "web/dist",
+      "windows/install-cert.ps1",
+      "resources/helper/school-kiosk-helper.exe"
     ],
     "createUpdaterArtifacts": false,
     "windows": {

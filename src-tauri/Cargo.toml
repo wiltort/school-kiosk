@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "helper"]
+resolver = "2"
+
 [package]
 name = "school-kiosk"
 version = "0.1.0-dev.1"

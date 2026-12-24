@@ -36,9 +36,15 @@ export default function LanInfoPanel() {
     return null;
   }
 
-  // Основной адрес — по сетевому имени (стабилен при динамическом IP).
-  const primaryUrl = `http://${info.hostname}:${info.port}`;
-  const alternateUrls = info.addresses.map((ip) => `http://${ip}:${info.port}`);
+  const scheme =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "https"
+      : "http";
+
+  const primaryUrl = `${scheme}://${info.hostname}:${info.port}`;
+  const alternateUrls = info.addresses.map(
+    (ip) => `${scheme}://${ip}:${info.port}`
+  );
 
   return (
     <aside className="lan-panel">

@@ -62,6 +62,18 @@ fn pattern_with_port_wildcard_matches_backend_and_vite() {
     assert!(matches("http://localhost:*", "http://localhost:5173/"));
 }
 
+/// HTTPS-паттерны должны матчить release-origin (после перехода на TLS WebView
+/// грузит SPA по `https://127.0.0.1:8443`), иначе IPC и админка сломаются.
+#[test]
+fn https_pattern_matches_backend_https_port() {
+    assert!(matches("https://127.0.0.1:*", "https://127.0.0.1:8443/"));
+    assert!(matches("https://localhost:*", "https://localhost:8443/"));
+    assert!(matches(
+        "https://127.0.0.1:*",
+        "https://127.0.0.1:8443/?v=0.1.0-dev.14"
+    ));
+}
+
 /// Паттерн без порта матчит только дефолтный порт (80) — sanity check.
 #[test]
 fn pattern_without_port_matches_default_port() {

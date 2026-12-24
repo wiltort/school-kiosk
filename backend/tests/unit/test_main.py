@@ -60,3 +60,39 @@ def test_uploads_rejects_path_traversal(tmp_path, monkeypatch):
     response = TestClient(app).get(f"{settings.upload_url}/%2E%2E%2Fsecret.txt")
 
     assert response.status_code == 404
+
+
+def test_cert_pem_served_when_configured(tmp_path, monkeypatch):
+    """`GET /cert.pem` отдаёт публичный сертификат и не содержит приватный ключ."""
+    cert = tmp_path / "cert.pem"
+    cert.write_bytes(b"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    monkeypatch.setattr(settings, "ssl_certfile", str(cert))
+    app = create_app()
+    response = TestClient(app).get("/cert.pem")
+    assert response.status_code == 200
+    assert response.content == cert.read_bytes()
+    assert b"PRIVATE KEY" not in response.content
+
+
+def test_cert_pem_404_when_missing(tmp_path, monkeypatch):
+    """`GET /cert.pem` возвращает 404, если файл сертификата отсутствует."""
+    monkeypatch.setattr(settings, "ssl_certfile", str(tmp_path / "absent.pem"))
+    app = create_app()
+    response = TestClient(app).get("/cert.pem")
+    assert response.status_code == 404
+
+
+def test_private_key_not_exposed(tmp_path, monkeypatch):
+    """Приватный ключ не раздаётся: маршрута `/key.pem` нет."""
+    cert = tmp_path / "cert.pem"
+    cert.write_bytes(b"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    key = tmp_path / "key.pem"
+    key.write_bytes(b"-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----\n")
+    monkeypatch.setattr(settings, "ssl_certfile", str(cert))
+    monkeypatch.setattr(settings, "ssl_keyfile", str(key))
+    app = create_app()
+    client = TestClient(app)
+    cert_response = client.get("/cert.pem")
+    assert cert_response.status_code == 200
+    assert b"PRIVATE KEY" not in cert_response.content
+    assert client.get("/key.pem").status_code == 404

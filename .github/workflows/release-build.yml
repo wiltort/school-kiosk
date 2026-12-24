@@ -83,8 +83,11 @@ jobs:
         # ВАЖНО: ресурсы Alembic (alembic.ini + каталог alembic/) обязательно
         # должны попасть в onefile-сборку, иначе бэкенд падает при старте:
         # run_migrations() → _make_config() → "No config file ... found".
-        # Флаги дублируют make build-backend (см. Makefile).
-        run: poetry run pyinstaller --noconfirm --clean --onefile --name python-backend --collect-submodules uvicorn --hidden-import aiosqlite --hidden-import src.core.securiry --hidden-import bcrypt --add-data "alembic;alembic" --add-data "alembic.ini;." --add-data "pyproject.toml;." run_backend.py
+        # Список --hidden-import/--add-data ДОЛЖЕН совпадать с make build-backend
+        # (см. Makefile) — иначе CI-сборка и локальная разойдутся. В частности,
+        # src.core.certgen нужен для режима `--generate-cert`, который вызывает
+        # установщик (см. src-tauri/windows/install-cert.ps1).
+        run: poetry run pyinstaller --noconfirm --clean --onefile --name python-backend --collect-submodules uvicorn --hidden-import aiosqlite --hidden-import src.core.security --hidden-import src.core.certgen --hidden-import bcrypt --add-data "alembic;alembic" --add-data "alembic.ini;." --add-data "pyproject.toml;." run_backend.py
         working-directory: backend
 
       # Гейт на публикацию: если собранный python-backend.exe не стартует на
@@ -97,12 +100,44 @@ jobs:
         run: poetry run pytest tests/integration -q
         working-directory: backend
 
+      # Гейт на публикацию: собранный python-backend.exe должен уметь
+      # сгенерировать самоподписанный HTTPS-сертификат (этот же режим вызывает
+      # установщик через install-cert.ps1). Если генерация падает — релиз не
+      # публикуется. Оформлено bash-шагом, как и остальные проверки в файле.
+      - name: Smoke-test certificate generation (--generate-cert)
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="backend/dist/python-backend.exe"
+          if [ ! -f "$exe" ]; then
+            echo "::error::Не найден $exe — сначала должна пройти сборка backend (PyInstaller)."
+            exit 1
+          fi
+          cert_dir="$RUNNER_TEMP/https-smoke"
+          rm -rf "$cert_dir"
+          mkdir -p "$cert_dir"
+          "$exe" --generate-cert "$cert_dir"
+          for f in cert.pem key.pem; do
+            if [ ! -s "$cert_dir/$f" ]; then
+              echo "::error::python-backend.exe --generate-cert не создал $f в $cert_dir"
+              exit 1
+            fi
+          done
+          echo "OK: cert.pem и key.pem успешно сгенерированы в $cert_dir"
+
       - name: Stage externalBin
         shell: bash
         run: |
           host=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p src-tauri/binaries
           cp backend/dist/python-backend.exe "src-tauri/binaries/python-backend-${host}.exe"
+
+      - name: Build elevated helper
+        shell: bash
+        run: |
+          cargo build --release --manifest-path src-tauri/helper/Cargo.toml
+          mkdir -p src-tauri/resources/helper
+          cp src-tauri/target/release/school-kiosk-helper.exe src-tauri/resources/helper/school-kiosk-helper.exe
 
       - name: Set release version
         run: python scripts/set_release_version.py --version "${{ steps.meta.outputs.version }}"
@@ -114,10 +149,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.MINISIGN_PRIVATE_KEY_PASSWORD }}
           KIOSK_CHANNEL: ${{ steps.meta.outputs.channel }}
           KIOSK_REPO: ${{ github.repository }}
-          # Включаем генерацию updater-артефактов только в CI через CLI-флаг --config,
-          # который tauri-cli применяет гарантированно (env TAURI_CONFIG не всегда
-          # мержится при `cargo tauri build`). Локальная `make build` без этого
-          # флага может работать и без подписанных артефактов.
         run: cd src-tauri && cargo tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
       - name: Verify updater signatures
